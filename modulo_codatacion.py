@@ -3583,9 +3583,12 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                     s_std, d_ref, max_desfase=10, n_nulo=0,
                     coleccion=coleccion_std,
                     excluir=nombre_serie)
+                # Mismo nulo y mismos argumentos que el informe. Antes la cascada
+                # corría el de la cronología rotada, que no marcaba nada como
+                # confiable, y sus candidatas quedaban siempre al final.
                 quiebres = _qb.mapa_de_quiebres(
-                    s_std, d_ref, max_desfase=10, 
-                    max_quiebres=3)
+                    s_std, d_ref, max_desfase=10, max_quiebres=3, n_nulo=0,
+                    coleccion=coleccion_std, excluir=nombre_serie)
             except Exception:
                 quiebres = []
 
@@ -3622,8 +3625,9 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 if _rg:
                     _txt += f" <b>entre {_rg[0]} y {_rg[1]}</b>"
                 if _cands:
-                    _txt += ("<br><b>Años más probables</b> (estrechos en la "
-                             "cronología, revísalos primero): "
+                    _txt += ("<br><b>Años más probables</b> ("
+                             + ("estrechos" if _d > 0 else "anchos")
+                             + " en la cronología, revísalos primero): "
                              + ", ".join(_cands))
                 _txt += (". Se ancla en "
                          + ("corteza" if diagnostico.get("anclaje_sugerido",
@@ -4112,9 +4116,10 @@ def diagnosticar_datacion(serie_std: pd.Series, crono_std: pd.Series,
         # ancho, y mandar al usuario a revisar 25 años de madera no sirve de
         # mucho. Pero dentro de ese intervalo no todos los años son igual de
         # probables: un anillo que se omite al fechar es casi siempre uno
-        # ESTRECHO. Se combinan las dos fuentes de información —el perfil del
-        # punto de quiebre y lo estrecho que es cada año en la cronología— y
-        # se devuelven los pocos años que hay que mirar en la madera.
+        # ESTRECHO, y uno que sobra es una banda intra-anual dentro de un año
+        # ANCHO. Se combinan las dos fuentes de información —el perfil del
+        # punto de quiebre y cuánto se parece cada año al tipo de error— y se
+        # devuelven los pocos años que hay que mirar en la madera.
         if compatibles and vb.size > 5:
             media_c = float(np.nanmean(vb))
             sd_c = float(np.nanstd(vb)) or 1.0
@@ -4124,10 +4129,12 @@ def diagnosticar_datacion(serie_std: pd.Series, crono_std: pd.Series,
                 pos = np.searchsorted(yb, t)
                 if pos >= yb.size or int(yb[pos]) != int(t):
                     continue
-                # estrechez: cuántas desviaciones bajo la media está ese año
-                estrechez = (media_c - float(vb[pos])) / sd_c
+                # afinidad: cuántas desviaciones bajo la media está ese año si
+                # falta un anillo (k_dom < 0), o sobre la media si sobra
+                z = (float(vb[pos]) - media_c) / sd_c
+                afinidad = -z if k_dom <= 0 else z
                 verosim = (perfil[t] - min(perfil.values())) / rango_perf
-                puntuados.append((t, verosim + 0.6 * max(estrechez, 0.0),
+                puntuados.append((t, verosim + 0.6 * max(afinidad, 0.0),
                                   float(vb[pos])))
             puntuados.sort(key=lambda x: -x[1])
             candidatos = [{"anio": int(t), "indice_crono": round(v, 3)}
@@ -4152,8 +4159,9 @@ def diagnosticar_datacion(serie_std: pd.Series, crono_std: pd.Series,
                         + (f"entre {rango[0]} y {rango[1]}" if rango
                            else f"hacia {anio_error}")
                         + "</b>"
-                        + (("<br><b>Años más probables</b> (estrechos en la "
-                            "cronología, revísalos primero): "
+                        + (("<br><b>Años más probables</b> ("
+                            + ("estrechos" if k_dom <= 0 else "anchos")
+                            + " en la cronología, revísalos primero): "
                             + ", ".join(str(c["anio"]) for c in candidatos))
                            if candidatos else f" (lo más probable, {anio_error})")
                         + ". "
