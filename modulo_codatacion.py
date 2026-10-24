@@ -997,10 +997,23 @@ def _ids_que_encabezan(lineas) -> dict:
 
 
 def _lineas_tucson(ruta: str):
-    """Líneas útiles de un archivo Tucson, sin saltos ni comentarios."""
-    with open(ruta, "r", encoding="latin-1", errors="replace") as f:
-        return [ln.rstrip("\r\n") for ln in f
-                if ln.strip() and not ln.startswith("#")]
+    """Líneas útiles de un archivo Tucson, sin saltos ni comentarios.
+
+    Se lee como UTF-8, que es como escribe DPI, y solo si el archivo no lo es
+    se cae a latin-1. Leerlo siempre en latin-1 rompía el ancho fijo: una Ñ
+    en UTF-8 son dos bytes, el ID `ÑIR001A` pasaba a ocupar nueve caracteres
+    y la serie entera desaparecía sin aviso.
+    """
+    try:
+        # utf-8-sig descarta además la marca BOM que dejan algunos editores
+        # de Windows, que también correría las columnas de la primera línea.
+        with open(ruta, "r", encoding="utf-8-sig") as f:
+            texto = f.read()
+    except UnicodeDecodeError:
+        with open(ruta, "r", encoding="latin-1") as f:
+            texto = f.read()
+    return [ln.rstrip("\r") for ln in texto.split("\n")
+            if ln.strip() and not ln.startswith("#")]
 
 
 def detectar_precision_tucson(ruta: str) -> dict:
