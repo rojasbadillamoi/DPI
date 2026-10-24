@@ -37,8 +37,8 @@ corresponde.
 
 El segundo bloque sobrescribía al primero año por año. En `ELA.txt` eso fundía
 dos cores de `ELA531A` en una sola serie de 650 años y hacía desaparecer 190
-años de uno de ellos. Ahora cada core queda como serie propia, con sufijo `_2`,
-y se avisa.
+años de uno de ellos. Ahora cada core queda como serie propia, renombrada para
+que quepa en el ID Tucson (§ 0.6), y se avisa.
 
 ## 0.2 El agrupamiento por árbol cortaba en el primer número **[error]**
 
@@ -79,6 +79,28 @@ falso ponían primero los años menos probables. Ahora se ordena según el tipo 
 error: con anillos falsos, el año verdadero queda entre las ocho primeras
 candidatas el 70 % de las veces, frente al 36 %. Para los ausentes no cambia
 nada. El texto de la interfaz dice «anchos» cuando corresponde.
+
+## 0.6 Unir archivos se colgaba al renombrar un ID de 8 caracteres **[error]**
+
+Con la estrategia «renombrar», el nombre libre se buscaba agregando `_2` y
+recortando a 8: con un ID de 8 volvía siempre al mismo ID y el bucle no
+terminaba, y con uno de 7 repetido en tres archivos tampoco, porque `CLL402A_2`
+y `CLL402A_3` se recortan los dos a `CLL402A_`. Y los cores repetidos que separa
+el lector (§ 0.1) salían del archivo unido recortados: `CLL402A_2` como
+`CLL402A_`.
+
+Ahora un solo criterio, `nombre_repetido`, da nombres que caben en el ID y no
+chocan con ningún otro: `ELA14b_2` cuando hay lugar, `CLL402A2` cuando el `_` no
+cabe y `ELA020B2` para un ID de 8. Lo usan el lector, «renombrar» y el escritor,
+que si recibe un nombre largo ya no deja dos series con el mismo ID: lo renombra
+y lo dice en el mensaje final.
+
+`agrupar_por_arbol` reconoce esos nombres como el mismo árbol, y también un
+dígito pegado al radio (`AM10A1`, `AM10A2`, segmentos de un radio) y el renombre
+de un código sin radio cuando el original está en la lista (`COS300_2`). Sobre
+los 5.529 archivos Tucson de `Cronos`, 956 series de 137 archivos cambian de
+árbol, y los renombres agrupados con su original pasan de 2.969 a 3.113 de
+3.217. En las seis cronologías de validación el agrupamiento no cambia.
 
 ## 0.5 La precisión de los archivos Tucson estaba mal documentada
 

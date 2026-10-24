@@ -423,7 +423,8 @@ reemplazar a ARSTAN para la cronología que vas a publicar.
 ![Diálogo de unión de archivos Tucson](manual/09-unir.png)
 
 Combina varios Tucson en uno. Si hay códigos repetidos entre archivos, tres
-salidas: renombrar con sufijo (`_2`, `_3`), quedarse con la primera aparición,
+salidas: renombrar con sufijo (`_2`, `_3`, o pegado, `CLL402A2`, cuando el `_`
+no cabe en los 8 caracteres del ID), quedarse con la primera aparición,
 o promediar por año — esta última **solo** si de verdad son re-mediciones de la
 misma serie.
 

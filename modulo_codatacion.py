@@ -643,6 +643,9 @@ def agrupar_por_arbol(nombres) -> dict:
         KR8_01a    -> KR8_01     sitio KR8, árbol 01, radio a
         COS300     -> COS300     sin radio: un radio por árbol
         SAN001C_2  -> SAN001     el _2 es un renombre por duplicado, no un árbol
+        CLL402A2   -> CLL402     renombre que no cabe con _ (`nombre_repetido`)
+        COS300_2   -> COS300     si COS300 está en la lista: renombre de COS300
+        AM10A1     -> AM10       un dígito tras el radio: segmento del radio A
 
     Devuelve {nombre_de_serie: identificador_de_arbol}.
     """
@@ -650,12 +653,26 @@ def agrupar_por_arbol(nombres) -> dict:
     # Renombre por duplicado al unir (…C_2, …C-2, …C(2)): no es otro árbol.
     # Exige separador o paréntesis: sin eso, COS300 se leería como COS + 300.
     dup = re.compile(r"^(?P<base>.*[A-Za-z])(?:[\s_\-]+\d+|\(\d+\))$")
+    # Un solo dígito pegado al radio: el renombre de un ID de 7 u 8 caracteres
+    # (CLL402A2), y también como numeran muchas colecciones los segmentos de
+    # un radio (AM10A1, AM10A2). Antes cada uno contaba como un árbol aparte.
+    # Exige un dígito antes del radio, que es lo que separa CLL402A2 de
+    # COS300, y uno solo después, que separa AM10A1 de un sitio como CH2O15.
+    compacto = re.compile(r"^(?P<base>.*\d.*[A-Za-z])\d$")
     # Radio = letras finales; árbol = hasta el último dígito.
     radio = re.compile(r"^(?P<arbol>.*\d)[\s_\-]?[A-Za-z]+$")
+    # Un nombre que es otro de la lista más un número es un renombre por
+    # duplicado aunque no termine en letra: la lista misma lo dice. Así
+    # COS300_2 queda con COS300 sin que KR8_01 se lea como KR8 + 01.
+    presentes = {str(n).strip().upper() for n in nombres}
+    numerado = re.compile(
+        r"^(?P<base>.*?)(?:[\s_\-]+\d+|\(\d+\)|(?<=[A-Za-z])\d+)$")
     out = {}
     for n in nombres:
         txt = str(n).strip().upper()
-        m = dup.match(txt)
+        m = numerado.match(txt)
+        if not (m and m.group("base") in presentes):
+            m = dup.match(txt) or compacto.match(txt)
         if m:
             txt = m.group("base")
         m = radio.match(txt)
@@ -1016,6 +1033,44 @@ def _lineas_tucson(ruta: str):
             if ln.strip() and not ln.startswith("#")]
 
 
+def nombre_repetido(sid: str, n: int, ocupados) -> str:
+    """Nombre para la aparición `n` (2, 3, …) de un ID de serie repetido.
+
+    Tiene que caber en las 8 columnas del ID Tucson y no chocar con ningún
+    nombre de `ocupados`. Antes se agregaba `_2` y al escribir se recortaba a
+    8: `CLL402A_2` salía como `CLL402A_`, un ID de 8 volvía a quedar igual al
+    original, y al unir archivos el bucle que buscaba un nombre libre no
+    terminaba nunca.
+
+        ELA14b    -> ELA14b_2    hay lugar: el sufijo de siempre
+        CLL402A   -> CLL402A2    no cabe el _: el número va pegado al radio
+        ELA020BX  -> ELA020B2    ID de 8: el número reemplaza la última letra
+        ELA02001  -> ELA020_2    termina en dígito: pegado sería otro árbol
+
+    `agrupar_por_arbol` reconoce las tres primeras como el mismo árbol. La
+    última pierde dígitos del número de árbol, que en 8 columnas no tiene
+    arreglo; quien llama avisa con el nombre nuevo.
+
+    Si el candidato está ocupado se prueba el número siguiente. Termina
+    siempre: los números de un mismo largo dan candidatos distintos entre sí,
+    y con números más largos llega a haber más candidatos que ocupados.
+    """
+    ancho = TUCSON_MAX_CHARS_ID
+    sid = str(sid)
+    while True:
+        num = str(n)
+        if len(sid) + 1 + len(num) <= ancho:
+            cand = f"{sid}_{num}"
+        else:
+            base = sid[:max(ancho - len(num), 0)]
+            if not base[-1:].isalpha():
+                base = sid[:max(ancho - len(num) - 1, 0)] + "_"
+            cand = base + num
+        if cand not in ocupados:
+            return cand
+        n += 1
+
+
 def detectar_precision_tucson(ruta: str) -> dict:
     """Precisión de cada serie de un archivo Tucson, según SU terminador.
 
@@ -1089,12 +1144,14 @@ def leer_archivo_tucson(ruta: str) -> tuple[pd.DataFrame, str]:
 def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.DataFrame]:
     """Lee un .rwl Tucson con UNA o VARIAS series. Devuelve dict {id: DataFrame}.
 
-    Un mismo ID usado por DOS CORES DISTINTOS —bloques de años que se
-    solapan— se separa en series propias con sufijo `_2`, `_3`, que es el
-    renombre por duplicado que `agrupar_por_arbol` ya reconoce como el mismo
-    árbol. Antes el segundo bloque sobrescribía al primero año por año y no
-    quedaba rastro: en ELA.txt eso fundía dos cores de `ELA531A` en una sola
-    serie de 650 años y hacía desaparecer 190 años de uno de los dos.
+    Un mismo ID usado por DOS CORES DISTINTOS —bloques de años que se solapan—
+    se separa en series propias, renombradas con `nombre_repetido`
+    (`ELA14b_2`, `CLL402A2`), que caben en el ID Tucson y que
+    `agrupar_por_arbol` reconoce como el mismo árbol. El ID tal como está en
+    el archivo queda en `df.attrs["id_archivo"]`. Antes el segundo bloque
+    sobrescribía al primero año por año y no quedaba rastro: en ELA.txt eso
+    fundía dos cores de `ELA531A` en una sola serie de 650 años y hacía
+    desaparecer 190 años de uno de los dos.
 
     Si se pasa una lista en `avisos`, se le agregan los problemas encontrados
     para que quien llama pueda mostrarlos. Sin ella solo se registran en el
@@ -1123,7 +1180,10 @@ def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.Dat
                 bruto.setdefault(id_serie, []).append((anio_base, limpios))
 
     series_dict: dict[str, dict[int, float]] = {}
+    origen: dict[str, str] = {}
     repetidos: list[str] = []
+    # Los renombres no pueden pisar ningún ID que ya traiga el archivo.
+    ocupados = set(bruto)
     for sid, registros in bruto.items():
         # Cada core se escribe de corrido y hacia adelante, así que un salto
         # de año HACIA ATRÁS marca donde empieza otro core. Un salto hacia
@@ -1141,15 +1201,21 @@ def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.Dat
                 grupos.append({})
             grupos[-1].update({anio + i: v for i, v in enumerate(vals)})
             prox = anio + len(vals)
-        for k, g in enumerate(grupos):
-            series_dict[sid if k == 0 else f"{sid}_{k + 1}"] = g
+        nombres = [sid]
+        for k in range(2, len(grupos) + 1):
+            nombres.append(nombre_repetido(sid, k, ocupados))
+            ocupados.add(nombres[-1])
+        for nombre, g in zip(nombres, grupos):
+            series_dict[nombre] = g
+            origen[nombre] = sid
         if len(grupos) > 1:
-            tramos = "; ".join(f"{min(g)}-{max(g)}" for g in grupos)
+            tramos = "; ".join(f"{nombre} {min(g)}-{max(g)}"
+                               for nombre, g in zip(nombres, grupos))
             repetidos.append(f"{sid}: {len(grupos)} cores con el mismo ID ({tramos})")
 
     if repetidos:
         aviso = (f"{os.path.basename(ruta)}: {len(repetidos)} ID de serie "
-                 f"usados por más de un core; se separaron con sufijo _2")
+                 f"usados por más de un core; se separaron en series aparte")
         logger.warning("%s\n  %s", aviso, "\n  ".join(repetidos))
         if avisos is not None:
             avisos.append(aviso)
@@ -1165,6 +1231,7 @@ def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.Dat
         })
         df = df.groupby("Anio").mean()
         df.sort_index(inplace=True)
+        df.attrs["id_archivo"] = origen[sid]
         resultado[sid] = df
 
     if not resultado:
