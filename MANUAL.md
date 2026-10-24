@@ -48,6 +48,26 @@ las dependencias solo:
 sudo apt install ./dendro-pixel-interface-dpi_*.deb
 ```
 
+### Actualizar a una versión nueva en Linux
+
+Si ya tienes DPI instalado, el Centro de Aplicaciones de Ubuntu reconoce el
+programa por su nombre y dice **«Instalado»** en vez de ofrecerte la versión
+nueva. El paquete sí la trae; es el Centro el que no compara versiones. Hay dos
+formas de actualizar:
+
+- **Desde la terminal**, en la carpeta donde descargaste el archivo. `apt` ve
+  que es más nuevo y reemplaza el anterior:
+
+  ```bash
+  sudo apt install ./dendro-pixel-interface-dpi_2.5.0_all.deb
+  ```
+
+- **Sin terminal**: desinstala DPI desde el Centro de Aplicaciones y vuelve a
+  instalar el `.deb` nuevo con doble clic.
+
+Desinstalar no toca tu carpeta personal: tus mediciones y tu configuración se
+quedan donde están.
+
 ### Desde el código fuente
 
 Para macOS, para otras distribuciones de Linux, o si quieres modificar el
@@ -259,8 +279,10 @@ Esta es la parte que distingue a DPI, y conviene seguirla en orden.
    determinado. Si es una meseta, elegir un año sería falsa precisión — revisa
    el rango completo.
 5. **Empieza por los años que te ordena**, no por el principio de la ventana.
-   Los ordena por lo estrecho que es cada año en la cronología, porque un
-   anillo ausente aparece donde el árbol casi no formó leño.
+   Si falta un anillo, primero van los años más estrechos de la cronología,
+   porque un anillo ausente aparece donde el árbol casi no formó leño; si
+   sobra, los más anchos, porque un anillo falso es una banda intra-anual
+   dentro de un año de buen crecimiento.
 6. **Confírmalo en el skeleton.** La decisión final es visual.
 7. **Vuelve a COFECHA** y verifica que el segmento quedó limpio.
 
@@ -477,7 +499,7 @@ intensidad de madera.
 
 ---
 
-*Manual de **DPI 2.4.1**. Las capturas se tomaron en 2.3: entre esa versión y
+*Manual de **DPI 2.5.0**. Las capturas se tomaron en 2.3: entre esa versión y
 esta cambió el orden de las pestañas, no su contenido.
 Software libre bajo GPL v3 · <https://rojasbadillamoi.github.io/DPI/>
 Dudas y errores: moisese.rojasbadilla@gmail.com*

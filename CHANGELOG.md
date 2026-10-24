@@ -1,12 +1,89 @@
 # DPI — Registro de cambios
 
-**Dendro Pixel Interface 2.4.1 · Suite MoiCedrus**
-Desde la versión 2.0.0 hasta la 2.4.1
+**Dendro Pixel Interface 2.5.0 · Suite MoiCedrus**
+Desde la versión 2.0.0 hasta la 2.5.0
 
 Cada cambio dice qué se hizo y, cuando corresponde, con qué evidencia se
 decidió. Los que corrigen un error real de DPI van marcados con **[error]**;
 los que acercan el programa a COFECHA, con **[fidelidad]**; los que agregan
 capacidad, con **[nuevo]**.
+
+---
+
+# 0. Versión 2.5.0 — lectura de archivos y localizador de quiebres
+
+Correcciones en dos frentes: archivos Tucson que se leían mal sin avisar, y lo
+que el localizador de quiebres propone y califica. Sobre archivos bien formados
+y sin IDs repetidos la lectura no cambia: las seis cronologías de validación del
+artículo se leen idénticas, serie por serie.
+
+## 0.0 El lector Tucson procesaba mal tres defectos reales **[error]**
+
+Los tres pasaban en silencio, que es lo peligroso:
+
+- **El ID pegado al año.** `AM21FAH1818` se leía como la serie `AM21FAH1` en el
+  año 818: una serie fantasma mil años antes, y la real perdiendo su primer
+  registro.
+- **Dos registros en una línea**, por un salto de línea que falta. El segundo
+  se descartaba: en `CLL.TXT` desaparecían los años 1960–1969 de `CLL500A`.
+- **Un espacio de más que corre los campos.** El tercer campo quedaba como
+  `"0    0"`, la lectura cortaba ahí e inventaba una serie en el año 120.
+
+Ahora la línea se lee por ancho fijo y, cuando eso delata un defecto —un ID que
+no encabeza ninguna otra línea, un segundo registro—, se relee de la forma que
+corresponde.
+
+## 0.1 Un mismo ID para dos cores fundía las dos series **[error]**
+
+El segundo bloque sobrescribía al primero año por año. En `ELA.txt` eso fundía
+dos cores de `ELA531A` en una sola serie de 650 años y hacía desaparecer 190
+años de uno de ellos. Ahora cada core queda como serie propia, con sufijo `_2`,
+y se avisa.
+
+## 0.2 El agrupamiento por árbol cortaba en el primer número **[error]**
+
+`agrupar_por_arbol` decide qué radios son del mismo árbol, y de eso depende el
+Rbar entre árboles, la EPS y la SSS. Cortaba en el primer número del código, así
+que donde el sitio lleva número el corte caía antes de tiempo. Ahora el árbol es
+todo lo que viene hasta el último dígito, y el radio las letras finales; los
+renombres por duplicado (`…C_2`) se reconocen como el mismo árbol. En CCI11 el
+recuento pasa de 44 a 45 árboles, que es lo publicado; el Rbar dentro del árbol
+sube de 0,762 a 0,790 y el efectivo baja de 0,478 a 0,472. La EPS y la SSS no
+cambian.
+
+## 0.3 La cascada de quiebres usaba el nulo equivocado **[error]**
+
+`mapa_de_quiebres`, que busca varios errores en cascada, calificaba cada quiebre
+con el nulo de la cronología rotada, distinto del que usa `informe_quiebre`.
+Medidos los tres nulos sobre las seis cronologías, con un anillo ausente en un
+año estrecho:
+
+| nulo | detecta | falsos positivos |
+|---|---|---|
+| cronología rotada | 1 / 59 | 0 / 59 |
+| sustitutas sintéticas | 44 / 59 | 23 / 59 |
+| las otras series del sitio | 48 / 59 | 14 / 59 |
+
+La cascada ahora usa el de colección, con los mismos argumentos que el informe y
+el umbral del sitio medido una sola vez. Encuentra exactamente los mismos
+quiebres que antes (72 de 72 casos); con dos anillos ausentes, las series con
+algún quiebre confiable pasan de 0 a 32 de 36.
+
+## 0.4 Las candidatas se ordenaban siempre por estrechez **[error]**
+
+Un anillo ausente aparece en un año estrecho, pero uno falso es una banda
+intra-anual dentro de un año ancho (Rojas-Badilla et al. 2017). El programa ya
+lo sabía en `_plausibilidad_anillo_estrecho`, pero `informe_quiebre` y el
+diagnóstico por ventanas ordenaban siempre por estrechez, así que para un anillo
+falso ponían primero los años menos probables. Ahora se ordena según el tipo de
+error: con anillos falsos, el año verdadero queda entre las ocho primeras
+candidatas el 70 % de las veces, frente al 36 %. Para los ausentes no cambia
+nada. El texto de la interfaz dice «anchos» cuando corresponde.
+
+## 0.5 La precisión de los archivos Tucson estaba mal documentada
+
+El README decía que Tucson va en décimas de milímetro. DPI escribe en milésimas
+y, al leer, deduce la escala de cada serie por su marcador de fin.
 
 ---
 

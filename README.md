@@ -230,7 +230,7 @@ Trata el año del quiebre como el parámetro a estimar: para cada año candidato
 
 - **Cuántos anillos** sobran o faltan, y con qué verbo: *insertar 3 anillos*, no «+3».
 - **En qué rango de años**, con un intervalo calculado en escala z de Fisher.
-- **Qué años revisar primero**, ordenados por lo estrecho que es cada uno en la cronología: un anillo ausente aparece donde el árbol casi no formó leño.
+- **Qué años revisar primero**, ordenados según el tipo de error: los más estrechos de la cronología si falta un anillo, porque un anillo ausente aparece donde el árbol casi no formó leño, y los más anchos si sobra, porque un anillo falso es una banda intra-anual dentro de un año de buen crecimiento.
 
 **Contraste contra el azar.** La búsqueda prueba miles de configuraciones, así que siempre encuentra algo. DPI mide cuánto gana esa misma búsqueda en las otras series de la colección, que están fechadas, y solo se pronuncia si lo supera. Sobre cuatro especies: 0–11 % de falsos positivos y 78–100 % de detección.
 
