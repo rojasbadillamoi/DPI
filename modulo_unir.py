@@ -121,7 +121,7 @@ def _escribir_tucson_serie(codigo: str, anio_inicio: int,
     """
     codigo = codigo[:TUCSON_MAX_CHARS_ID]
 
-    # Convertir mediciones mm → centésimas de mm (entero), reemplazar 999
+    # Convertir mediciones mm → milésimas de mm (entero), reemplazar 999
     mods: list[int] = []
     for v in mediciones_mm:
         try:

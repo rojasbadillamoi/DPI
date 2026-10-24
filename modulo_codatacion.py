@@ -6,6 +6,7 @@ sobrantes mediante búsqueda exhaustiva, y aplicar correcciones en memoria.
 """
 
 import os
+import re
 import sys
 import csv
 import json
@@ -626,19 +627,39 @@ def calcular_eps(rbar, n):
 
 
 def agrupar_por_arbol(nombres) -> dict:
-    """Agrupa códigos de serie por ÁRBOL, reutilizando el lector de códigos.
+    """Agrupa códigos de serie por ÁRBOL.
 
     QLH107A y QLH107B son dos radios del mismo árbol; QLH108A es otro árbol.
-    Se usa la misma clave que ordena los archivos al unir: sitio + número,
-    ignorando el radio.
+
+    CÓMO SE DECIDE DÓNDE TERMINA EL ÁRBOL
+    -------------------------------------
+    El radio es el grupo de LETRAS del final, así que el árbol es todo lo que
+    viene antes, hasta el último dígito inclusive. No sirve cortar en el
+    primer número: hay colecciones donde el sitio ya lleva número y el árbol
+    va después, y ahí cortar temprano mete toda la colección en un solo árbol.
+
+        QLH107A    -> QLH107     sitio QLH, árbol 107, radio A
+        QLP006bA   -> QLP006     radio compuesto
+        KR8_01a    -> KR8_01     sitio KR8, árbol 01, radio a
+        COS300     -> COS300     sin radio: un radio por árbol
+        SAN001C_2  -> SAN001     el _2 es un renombre por duplicado, no un árbol
 
     Devuelve {nombre_de_serie: identificador_de_arbol}.
     """
-    from modulo_unir import clave_codigo_dendro
+    import re
+    # Renombre por duplicado al unir (…C_2, …C-2, …C(2)): no es otro árbol.
+    # Exige separador o paréntesis: sin eso, COS300 se leería como COS + 300.
+    dup = re.compile(r"^(?P<base>.*[A-Za-z])(?:[\s_\-]+\d+|\(\d+\))$")
+    # Radio = letras finales; árbol = hasta el último dígito.
+    radio = re.compile(r"^(?P<arbol>.*\d)[\s_\-]?[A-Za-z]+$")
     out = {}
     for n in nombres:
-        k = clave_codigo_dendro(n)
-        out[n] = f"{k[0]}{k[1]}"      # sitio + número de árbol, sin el radio
+        txt = str(n).strip().upper()
+        m = dup.match(txt)
+        if m:
+            txt = m.group("base")
+        m = radio.match(txt)
+        out[n] = m.group("arbol") if m else txt
     return out
 
 
@@ -849,6 +870,139 @@ ESTILO_CHK_COFECHA = (
 # LECTORES DE FORMATO DE ARCHIVO
 # =============================================================================
 
+_TUCSON_ANIO = re.compile(r"\s*(-?\d{1,4})\s*")
+_TUCSON_ENTERO = re.compile(r"-?\d+")
+_TUCSON_4DIG = re.compile(r"\d{4}")
+
+
+def _partir_registros_tucson(linea: str, ids_validos=None):
+    """Parte una línea Tucson en registros: [(id_serie, año, valores)].
+
+    El formato es de ancho fijo —columnas 1-8 el ID, 9-12 el año del registro,
+    luego hasta diez campos de 6— y así se lee primero. Pero los archivos
+    reales traen tres defectos que la lectura estricta procesa MAL Y EN
+    SILENCIO, que es lo peligroso:
+
+    1. **Falta el espacio entre el ID y el año.** `AM21FAH1818` se leía como
+       serie `AM21FAH1` en el año 818: una serie fantasma mil años antes, y la
+       serie real perdiendo su primer registro. Se reintenta con el ID en 1-7.
+
+    2. **Dos registros pegados en una línea** (falta un salto de línea). Al
+       leer solo los diez primeros campos, el segundo registro se descartaba:
+       en CLL.TXT eso borraba los años 1960-1969 de CLL500A sin avisar.
+
+    3. **Un espacio de más que corre los campos.** En RFO.txt una línea con un
+       espacio extra hacía que el tercer campo quedara `"0    0"`, que no es
+       número: la lectura cortaba ahí e inventaba una serie en el año 120.
+       Se detecta porque aparece un "segundo registro" cuyo ID no encabeza
+       ninguna línea del archivo, y entonces la línea se relee separando por
+       espacios en vez de por columnas.
+
+    Los valores se devuelven CRUDOS, con su marcador de fin incluido: quién
+    corta y con qué divisor es decisión de quien llama, que es donde está la
+    tabla de precisiones.
+
+    `ids_validos` es el conteo de cuántas líneas encabeza cada ID del archivo
+    (ver `_ids_que_encabezan`). Hace falta para los casos 1 y 3, que se
+    reconocen por cuántas veces aparece un ID; sin él solo se corrige el 2.
+    """
+    out, o = [], 0
+    while o < len(linea) and linea[o:].strip():
+        sid, base = linea[o:o + TUCSON_MAX_CHARS_ID].rstrip(), o + 12
+        m = _TUCSON_ANIO.fullmatch(linea[o + 8:o + 12])
+        if m and _pegado_al_id(linea, o, ids_validos):
+            m = None          # defecto 1: la lectura de 8 "funciona" pero miente
+        if not m:
+            # Defecto 1: el ID ocupa 7 y el año empieza en la columna 8.
+            sid, base = linea[o:o + 7].rstrip(), o + 11
+            m = _TUCSON_ANIO.fullmatch(linea[o + 7:o + 11])
+            if not m:
+                break
+        anio, vals, p = int(m.group(1)), [], base
+        while p < len(linea) and len(vals) < 10:
+            tok = linea[p:p + 6].strip()
+            if not tok or not _TUCSON_ENTERO.fullmatch(tok):
+                break
+            vals.append(int(tok))
+            p += 6
+        if not sid or not vals:
+            break
+        out.append((sid, anio, vals))
+        while p < len(linea) and linea[p] == " ":
+            p += 1
+        o = p
+    # Defecto 3: un "segundo registro" con ID desconocido delata que los
+    # campos están corridos, no que haya dos registros.
+    if len(out) > 1 and ids_validos is not None:
+        if any(r[0] not in ids_validos for r in out[1:]):
+            return _registros_por_espacios(linea)
+    return out
+
+
+def _pegado_al_id(linea: str, o: int, ids_validos) -> bool:
+    """¿El año viene pegado al ID, sin el espacio separador?
+
+    `AM21FAH1818` se lee por ancho fijo como serie `AM21FAH1` en el año 818, y
+    esa lectura NO falla: hay que detectarla por otra vía. Dos señales que solo
+    coinciden en el caso pegado:
+
+    * Las columnas 8-11 son cuatro dígitos seguidos. En una línea bien escrita
+      la columna 8 es el separador, así que ahí hay un espacio (`" 182"`).
+    * El ID de 8 aparece en una sola línea del archivo, mientras su prefijo de
+      7 encabeza varias. Es decir, el ID largo no existe como serie: es el
+      corto con el primer dígito del año encima.
+
+    Sin la tabla de IDs no se puede comprobar la segunda, y se deja pasar: más
+    vale no corregir que corregir de más.
+    """
+    if ids_validos is None or o != 0:
+        return False
+    if not _TUCSON_4DIG.fullmatch(linea[o + 7:o + 11]):
+        return False
+    largo = linea[o:o + TUCSON_MAX_CHARS_ID].rstrip()
+    corto = linea[o:o + 7].rstrip()
+    if not largo or largo == corto:
+        return False
+    return ids_validos.get(largo, 0) <= 1 and ids_validos.get(corto, 0) > 1
+
+
+def _registros_por_espacios(linea: str):
+    """Lee una línea separando por espacios, para cuando los campos de 6 no
+    calzan. El ID se sigue tomando por ancho fijo porque puede llevar espacios
+    internos (p. ej. `CUY1 33A`)."""
+    sid = linea[:TUCSON_MAX_CHARS_ID].rstrip()
+    toks = linea[TUCSON_MAX_CHARS_ID:].split()
+    if not sid or not toks or not _TUCSON_ENTERO.fullmatch(toks[0]):
+        return []
+    anio, vals = int(toks[0]), []
+    for t in toks[1:]:
+        if len(vals) >= 10 or not _TUCSON_ENTERO.fullmatch(t):
+            break
+        vals.append(int(t))
+    return [(sid, anio, vals)] if vals else []
+
+
+def _ids_que_encabezan(lineas) -> dict:
+    """Cuántas líneas encabeza cada ID, en las dos alineaciones posibles.
+
+    Son conteos y no un conjunto porque `_pegado_al_id` necesita distinguir un
+    ID que aparece una sola vez de uno que encabeza media serie.
+    """
+    ids: dict = {}
+    for ln in lineas:
+        for sid in (ln[:TUCSON_MAX_CHARS_ID].rstrip(), ln[:7].rstrip()):
+            if sid:
+                ids[sid] = ids.get(sid, 0) + 1
+    return ids
+
+
+def _lineas_tucson(ruta: str):
+    """Líneas útiles de un archivo Tucson, sin saltos ni comentarios."""
+    with open(ruta, "r", encoding="latin-1", errors="replace") as f:
+        return [ln.rstrip("\r\n") for ln in f
+                if ln.strip() and not ln.startswith("#")]
+
+
 def detectar_precision_tucson(ruta: str) -> dict:
     """Precisión de cada serie de un archivo Tucson, según SU terminador.
 
@@ -871,25 +1025,12 @@ def detectar_precision_tucson(ruta: str) -> dict:
     """
     ultimo: dict[str, int] = {}
     try:
-        with open(ruta, "r", encoding="latin-1") as f:
-            for ln in f:
-                ln = ln.rstrip("\r\n")
-                if len(ln) < 13:
-                    continue
-                id_serie = ln[:8].strip()
-                if not id_serie:
-                    continue
-                for i in range(10):
-                    ini = 12 + i * 6
-                    if ini >= len(ln):
-                        break
-                    tok = ln[ini:ini + 6].strip()
-                    if not tok:
-                        continue
-                    try:
-                        ultimo[id_serie] = int(tok)
-                    except ValueError:
-                        continue
+        lineas = _lineas_tucson(ruta)
+        ids = _ids_que_encabezan(lineas)
+        for ln in lineas:
+            for id_serie, _anio, vals in _partir_registros_tucson(ln, ids):
+                if vals:
+                    ultimo[id_serie] = vals[-1]
     except Exception:
         return {}
     prec = {}
@@ -905,29 +1046,13 @@ def leer_archivo_tucson(ruta: str) -> tuple[pd.DataFrame, str]:
     # detectar_precision_tucson). Antes se dividía siempre por 1000.
     _prec = detectar_precision_tucson(ruta)
 
-    with open(ruta, "r", encoding="utf-8", errors="replace") as f:
-        for linea in f:
-            ln = linea.rstrip("\r\n")
-            if not ln or ln.startswith("#"):
-                continue
-            if ln[:8].strip():
-                id_serie = ln[:8].strip()
-            try:
-                anio_base = int(ln[8:12])
-            except ValueError:
-                continue
-            for i in range(10):
-                inicio = 12 + i * 6
-                if inicio >= len(ln):
-                    break
-                token = ln[inicio: inicio + 6].strip()
-                if not token:
-                    continue
-                try:
-                    valor = int(token)
-                except ValueError:
-                    continue
-                div = _prec.get(id_serie, TUCSON_DIVISOR)
+    lineas = _lineas_tucson(ruta)
+    ids = _ids_que_encabezan(lineas)
+    for ln in lineas:
+        for sid, anio_base, vals in _partir_registros_tucson(ln, ids):
+            id_serie = sid
+            div = _prec.get(id_serie, TUCSON_DIVISOR)
+            for i, valor in enumerate(vals):
                 # 999 solo es fin de serie cuando el archivo está en
                 # centésimas; con precisión de milésimas es un ancho válido
                 # de 0,999 mm y NO debe cortar la lectura.
@@ -948,49 +1073,74 @@ def leer_archivo_tucson(ruta: str) -> tuple[pd.DataFrame, str]:
     return df, id_serie
 
 
-def leer_tucson_multi(ruta: str) -> dict[str, pd.DataFrame]:
-    """Lee un .rwl Tucson con UNA o VARIAS series. Devuelve dict {id: DataFrame}."""
-    series_dict: dict[str, dict[int, float]] = {}
+def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.DataFrame]:
+    """Lee un .rwl Tucson con UNA o VARIAS series. Devuelve dict {id: DataFrame}.
+
+    Un mismo ID usado por DOS CORES DISTINTOS —bloques de años que se
+    solapan— se separa en series propias con sufijo `_2`, `_3`, que es el
+    renombre por duplicado que `agrupar_por_arbol` ya reconoce como el mismo
+    árbol. Antes el segundo bloque sobrescribía al primero año por año y no
+    quedaba rastro: en ELA.txt eso fundía dos cores de `ELA531A` en una sola
+    serie de 650 años y hacía desaparecer 190 años de uno de los dos.
+
+    Si se pasa una lista en `avisos`, se le agregan los problemas encontrados
+    para que quien llama pueda mostrarlos. Sin ella solo se registran en el
+    log: lo que no se hace nunca es callarlos.
+    """
     # Precisión por serie, deducida de su marcador de fin (ver
     # detectar_precision_tucson). Antes se dividía siempre por 1000.
     _prec = detectar_precision_tucson(ruta)
+    lineas = _lineas_tucson(ruta)
+    ids = _ids_que_encabezan(lineas)
 
-    with open(ruta, "r", encoding="utf-8", errors="replace") as f:
-        for linea in f:
-            ln = linea.rstrip("\r\n")
-            if not ln or ln.startswith("#"):
-                continue
-            id_serie = ln[:8].strip()
-            if not id_serie:
-                continue
-
-            try:
-                anio_base = int(ln[8:12])
-            except ValueError:
-                continue
-
-            if id_serie not in series_dict:
-                series_dict[id_serie] = {}
-
-            for i in range(10):
-                inicio = 12 + i * 6
-                if inicio >= len(ln):
-                    break
-                token = ln[inicio: inicio + 6].strip()
-                if not token:
-                    continue
-                try:
-                    valor = int(token)
-                except ValueError:
-                    continue
-                div = _prec.get(id_serie, TUCSON_DIVISOR)
+    bruto: dict[str, list] = {}
+    for ln in lineas:
+        for id_serie, anio_base, vals in _partir_registros_tucson(ln, ids):
+            div = _prec.get(id_serie, TUCSON_DIVISOR)
+            limpios = []
+            for valor in vals:
                 if valor in (TUCSON_VALOR_FIN, TUCSON_VALOR_FALTANTE):
                     break
                 if valor == 999 and div == 100.0:
                     break
                 if valor == TUCSON_VALOR_999:
                     valor = 999
-                series_dict[id_serie][anio_base + i] = valor / div
+                limpios.append(valor / div)
+            if limpios:
+                bruto.setdefault(id_serie, []).append((anio_base, limpios))
+
+    series_dict: dict[str, dict[int, float]] = {}
+    repetidos: list[str] = []
+    for sid, registros in bruto.items():
+        # Cada core se escribe de corrido y hacia adelante, así que un salto
+        # de año HACIA ATRÁS marca donde empieza otro core. Un salto hacia
+        # adelante es solo un hueco de medición y no parte la serie.
+        # No se intenta reunir tramos: cada salto hacia atrás abre una serie
+        # nueva y ahí queda. Adivinar que dos tramos sin años comunes son el
+        # mismo core mezclaba cores distintos — en ELA531A dejaba un core con
+        # 1825-2017 y el otro con 1368-2014, cuando son 1825-2014 y 1368-2017.
+        # Si un core viniera escrito en dos partes del archivo, quedará
+        # partido, pero eso se avisa; mezclarlo no se vería.
+        grupos: list[dict[int, float]] = []
+        prox = None
+        for anio, vals in registros:
+            if prox is None or anio < prox:
+                grupos.append({})
+            grupos[-1].update({anio + i: v for i, v in enumerate(vals)})
+            prox = anio + len(vals)
+        for k, g in enumerate(grupos):
+            series_dict[sid if k == 0 else f"{sid}_{k + 1}"] = g
+        if len(grupos) > 1:
+            tramos = "; ".join(f"{min(g)}-{max(g)}" for g in grupos)
+            repetidos.append(f"{sid}: {len(grupos)} cores con el mismo ID ({tramos})")
+
+    if repetidos:
+        aviso = (f"{os.path.basename(ruta)}: {len(repetidos)} ID de serie "
+                 f"usados por más de un core; se separaron con sufijo _2")
+        logger.warning("%s\n  %s", aviso, "\n  ".join(repetidos))
+        if avisos is not None:
+            avisos.append(aviso)
+            avisos.extend(repetidos)
 
     resultado: dict[str, pd.DataFrame] = {}
     for sid, anios_vals in series_dict.items():

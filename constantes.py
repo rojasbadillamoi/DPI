@@ -14,7 +14,8 @@ TUCSON_VALOR_FIN = -9999       # Marca fin de serie
 TUCSON_VALOR_FALTANTE = 9999   # Año sin dato
 TUCSON_VALOR_999 = 998         # Valor 999 codificado (colisiona con marcador)
 TUCSON_MAX_CHARS_ID = 8        # Longitud máxima del identificador de serie
-TUCSON_DIVISOR = 1000.0        # Conversión décimas → mm
+TUCSON_DIVISOR = 1000.0        # mm ↔ milésimas de mm (µm); escala que DPI escribe
+                               # y fallback de lectura si no se deduce la precisión
 
 # --- Historial / Deshacer ---
 MAX_PASOS_HISTORIAL = 50

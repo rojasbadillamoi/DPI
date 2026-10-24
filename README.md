@@ -515,13 +515,25 @@ Con la serie y una cronología de referencia cargadas:
 Formato estándar de intercambio dendrocronológico. Cada fila contiene:
 - El código de serie (8 caracteres, justificado a la izquierda).
 - El año base de la década (4 dígitos).
-- Hasta 10 mediciones en **décimas de milímetro** (enteros de 6 dígitos).
+- Hasta 10 mediciones enteras, en campos de 6 caracteres.
 
-La serie termina con el valor `-9999` al final de la última fila de datos.
+**Al escribir, DPI usa siempre milésimas de milímetro** (0,001 mm, equivalente a µm): toma el ancho en mm —píxeles divididos por la resolución, `ppm = DPI / 25,4`— lo multiplica por 1000 y lo redondea. La serie se cierra con `-9999` al final de la última fila de datos, que es justamente el marcador que declara esa precisión.
+
+**Al leer, la escala no se asume.** El formato Tucson no la declara en ningún encabezado, así que DPI la deduce del marcador de fin de **cada serie**, con la misma regla que dplR (`src/readloop.c`):
+
+| Marcador de fin | Precisión de las mediciones | Divisor |
+|---|---|---|
+| `999` | 0,01 mm (centésimas) | 100 |
+| `-9999` | 0,001 mm (milésimas) | 1000 |
+| ausente | sin escalar | 1 |
+
+La deducción es **por serie, no por archivo**: un `.rwl` armado juntando material de distintas épocas o equipos puede mezclar ambas precisiones, y DPI las respeta por separado. Esto importa porque leer en milésimas un archivo escrito en centésimas —lo habitual en material antiguo y en buena parte de la ITRDB— deja todos los anchos diez veces más chicos. No se nota en la correlación, porque es un factor constante, pero arruina cualquier cifra en milímetros: crecimiento medio, incremento en área basal, comparaciones entre sitios.
 
 Valores especiales manejados por DPI:
 - `9999` → año sin dato (faltante).
-- El valor legítimo `999` se codifica internamente como `998` para evitar colisión con el marcador de fin de serie.
+- El valor legítimo `999` se codifica internamente como `998` para evitar colisión con el marcador de fin de serie. La colisión existe precisamente porque DPI escribe en milésimas, donde `999` es un ancho válido de 0,999 mm; al leer, `999` solo corta la serie si esa serie está en centésimas.
+
+> Los `.rwl` de **intensidad de madera** (BI/RI/GI) también se escriben con un factor ×1000, pero sobre valores de canal adimensionales (0–255): no son micrómetros y no deben interpretarse con la tabla de arriba.
 
 Los archivos se generan con fin de línea `CRLF` para máxima compatibilidad con COFECHA y ARSTAN.
 
