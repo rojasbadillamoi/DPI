@@ -104,8 +104,9 @@ def localizar_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                     fechado); es el argumento que espera `aplicar_correccion`
       anio_quiebre  primer año del tramo bien fechado (= anio + 1)
       delta         cuántos anillos insertar (+) o quitar (−) en `anio`
-      confiable     siempre False aquí; solo `evaluar_con_nulo` puede
-                    ponerlo en True, porque hace falta el nulo para decidirlo
+      confiable     siempre False aquí; lo deciden `informe_quiebre` y
+                    `mapa_de_quiebres` con un nulo, porque sin él no hay
+                    forma de saber si la ganancia supera al azar
       r             correlación conjunta con la partición aplicada
       r_sin_quiebre correlación sin partir (todo a desfase 0)
       ganancia      r − r_sin_quiebre
@@ -187,8 +188,9 @@ def localizar_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     # Ganancia bruta. Por sí sola NO dice nada: esta búsqueda explora unos
     # 21 desfases por cientos de años candidatos y por puro azar consigue
     # ganancias de 0,12 a 0,22 en series bien fechadas. Quien decide si el
-    # año es creíble es `evaluar_con_nulo`, comparando contra esa misma
-    # búsqueda hecha sobre una cronología rotada.
+    # año es creíble es el nulo: de preferencia el de colección, que corre
+    # esta misma búsqueda sobre las otras series fechadas del sitio (ver
+    # `nulo_de_coleccion`).
     #
     # Por eso `confiable` sale SIEMPRE en False desde aquí: antes había un
     # umbral fijo de 0,01 que marcaba como creíble casi cualquier cosa, y
@@ -223,7 +225,8 @@ def localizar_quiebre(serie_std: pd.Series, crono_std: pd.Series,
 def mapa_de_quiebres(serie_std: pd.Series, crono_std: pd.Series,
                       max_desfase: int = 10, min_tramo: int | None = None,
                       max_quiebres: int = 3, ganancia_minima: float = 0.02,
-                      n_nulo: int = 40):
+                      n_nulo: int = 40, coleccion: dict | None = None,
+                      excluir: str | None = None):
     """Aplica `localizar_quiebre` en cascada sobre el tramo que sigue fallando.
 
     Es el procedimiento manual completo: se fija el tramo que ya calza, se
@@ -231,25 +234,37 @@ def mapa_de_quiebres(serie_std: pd.Series, crono_std: pd.Series,
     Se detiene cuando un quiebre nuevo no mejora la correlación al menos
     `ganancia_minima`, o cuando ya no quedan años suficientes.
 
-    Cada quiebre se evalúa con `evaluar_con_nulo`, así que el campo
-    `confiable` ya viene calibrado contra lo que la misma búsqueda consigue
-    por azar. Con `n_nulo=0` se salta esa calibración (más rápido, pero el
-    `confiable` queda siempre en False, que es lo honesto: sin el nulo no hay
-    forma de saber si la ganancia supera al azar).
+    Cada quiebre se califica con el MISMO nulo que `informe_quiebre` y en el
+    mismo orden de preferencia: el de colección si hay al menos nueve series
+    fechadas además de la evaluada; las sustitutas si no las hay y
+    `n_nulo > 0`; ninguno en otro caso, y entonces `confiable` queda en False.
+    Antes usaba `evaluar_con_nulo`, el de la cronología rotada, que medido
+    sobre 69 series detectaba 1 error de 69: la cascada nunca marcaba nada
+    como confiable y sus candidatas quedaban siempre al final de la lista.
+
+    El umbral de colección se mide UNA vez y sirve para toda la cascada,
+    porque lo que mide —cuánto gana esta búsqueda en una serie bien fechada
+    del sitio— no cambia entre el primer quiebre y el segundo.
 
     Devuelve la lista de quiebres, del más reciente al más antiguo, con el
     desfase ACUMULADO que hay que aplicar antes de cada uno.
     """
     s = pd.to_numeric(serie_std, errors="coerce").dropna().sort_index()
+    kw = {"max_desfase": max_desfase, "min_tramo": min_tramo}
+    nulo = None
+    if coleccion and len(coleccion) >= 9:
+        nulo = nulo_de_coleccion(coleccion, crono_std, excluir=excluir, **kw)
+
     quiebres = []
     acumulado = 0
     for _ in range(max_quiebres):
-        if n_nulo and n_nulo > 0:
-            q = evaluar_con_nulo(s, crono_std, n_nulo=n_nulo,
-                                 max_desfase=max_desfase, min_tramo=min_tramo)
+        if nulo is not None:
+            q = evaluar_con_coleccion(s, crono_std, coleccion,
+                                      excluir=excluir, nulo=nulo, **kw)
+        elif n_nulo and n_nulo > 0:
+            q = evaluar_con_sustitutas(s, crono_std, n_nulo=n_nulo, **kw)
         else:
-            q = localizar_quiebre(s, crono_std, max_desfase=max_desfase,
-                                  min_tramo=min_tramo)
+            q = localizar_quiebre(s, crono_std, **kw)
         if q["anio"] is None or not np.isfinite(q["ganancia"]):
             break
         if q["ganancia"] < ganancia_minima:
@@ -269,6 +284,10 @@ def evaluar_con_nulo(serie_std: pd.Series, crono_std: pd.Series,
                       n_nulo: int = 40, percentil: float = 95.0,
                       semilla: int = 0, **kwargs) -> dict:
     """Localiza el quiebre y decide si es creíble comparándolo con el azar.
+
+    YA NO LA USA EL PROGRAMA. Se conserva para poder reproducir la
+    comparación de los tres nulos: sobre 69 series detectó 1 error de 69,
+    contra 55 del nulo de colección. Ver `nulo_de_coleccion`.
 
     POR QUÉ HACE FALTA
     ------------------
@@ -372,11 +391,14 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
 
     EL ORDEN DENTRO DEL RANGO
     -------------------------
-    Un anillo ausente no aparece en cualquier año: aparece donde el año fue
-    extremo y el árbol casi no formó leño. Por eso los años del rango se
-    ordenan por lo estrecho que es ese año en la cronología. Es el mismo
-    razonamiento que usa el dendrocronólogo al buscar años puntero, y es lo
-    que lleva el trabajo de revisar 30–50 anillos a revisar cinco.
+    Ni un anillo ausente ni uno falso aparecen en cualquier año. El ausente
+    aparece donde el año fue extremo y el árbol casi no formó leño, es decir
+    en un año ESTRECHO de la cronología; el falso es una banda intra-anual,
+    que se forma dentro de un anillo de ancho normal o mayor (Rojas-Badilla
+    et al. 2017). Por eso los años del rango se ordenan según el tipo de
+    error: los más estrechos primero si falta un anillo, los más anchos si
+    sobra. Es el razonamiento que usa el dendrocronólogo al buscar años
+    puntero, y es lo que lleva el trabajo de revisar 30–50 anillos a cinco.
 
     Devuelve, además de todo lo de `localizar_quiebre`:
       tramos       los dos tramos con su extensión, n, r y desfase
@@ -468,15 +490,20 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
             "n": n_der, "r": r_der, "r_sin_corregir": r_der,
             "desfase": 0, "estado": "bien fechado"})
 
-    # Orden de los años candidatos por lo estrecho del anillo en la cronología
+    # Orden de los años candidatos según el tipo de error: estrechos primero
+    # si falta un anillo, anchos primero si sobra. Antes se ordenaba siempre
+    # por estrechez, y para un anillo falso eso ponía primero los años menos
+    # probables.
     if len(c) > 5 and float(c.std()) > 0:
         z_crono = (c - c.mean()) / c.std()
     else:
         z_crono = c * 0.0
+    falta = int(q.get("delta") or 0) >= 0      # > 0 insertar, < 0 quitar
     puntuados = []
     for a, r in compatibles:
-        estrechez = -float(z_crono.get(a, 0.0))
-        puntuados.append((int(a), float(estrechez), float(r)))
+        z = float(z_crono.get(a, 0.0))
+        afinidad = -z if falta else z
+        puntuados.append((int(a), afinidad, float(r)))
     puntuados.sort(key=lambda t: -t[1])
     q["candidatos"] = [(a, e) for a, e, _r in puntuados[:n_candidatos]]
 
@@ -827,11 +854,18 @@ def nulo_de_coleccion(series_std: dict, crono_std, excluir: str | None = None,
 
 def evaluar_con_coleccion(serie_std: pd.Series, crono_std: pd.Series,
                            series_std: dict, excluir: str | None = None,
-                           percentil: float = 95.0, **kwargs) -> dict:
-    """Localiza el quiebre y lo contrasta con el nulo de la colección."""
+                           percentil: float = 95.0, nulo: dict | None = None,
+                           **kwargs) -> dict:
+    """Localiza el quiebre y lo contrasta con el nulo de la colección.
+
+    `nulo` permite pasar el resultado de `nulo_de_coleccion` ya calculado,
+    para no repetir la búsqueda sobre toda la colección en cada quiebre de
+    una cascada.
+    """
     q = localizar_quiebre(serie_std, crono_std, **kwargs)
-    nulo = nulo_de_coleccion(series_std, crono_std, excluir=excluir,
-                             percentil=percentil, **kwargs)
+    if nulo is None:
+        nulo = nulo_de_coleccion(series_std, crono_std, excluir=excluir,
+                                 percentil=percentil, **kwargs)
     q["umbral_nulo"] = nulo["umbral"]
     q["n_nulo_series"] = nulo["n"]
     q["nulo"] = "coleccion"
