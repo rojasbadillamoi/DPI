@@ -626,7 +626,7 @@ def calcular_eps(rbar, n):
     return (n * rbar) / (1 + (n - 1) * rbar)
 
 
-def agrupar_por_arbol(nombres) -> dict:
+def agrupar_por_arbol(nombres, origen: dict | None = None) -> dict:
     """Agrupa códigos de serie por ÁRBOL.
 
     QLH107A y QLH107B son dos radios del mismo árbol; QLH108A es otro árbol.
@@ -646,6 +646,15 @@ def agrupar_por_arbol(nombres) -> dict:
         CLL402A2   -> CLL402     renombre que no cabe con _ (`nombre_repetido`)
         COS300_2   -> COS300     si COS300 está en la lista: renombre de COS300
         AM10A1     -> AM10       un dígito tras el radio: segmento del radio A
+        ELA020_2   -> ELA02001   renombre de un ID de 8 que termina en dígito
+
+    El último no se puede leer del nombre: el renombre se comió dígitos del
+    número de árbol. `origen` da, para cada nombre, el ID con que la serie
+    está en el archivo (`df.attrs["id_archivo"]` de `leer_tucson_multi`), y
+    con él el core renombrado va al árbol de su original. En un archivo ya
+    unido, donde ELA020_2 es su propio ID, se lo asigna a ELA02001 si es el
+    único ID de 8 de la lista que empieza con ELA020 y termina en dígito; si
+    hay más de uno, no se adivina.
 
     Devuelve {nombre_de_serie: identificador_de_arbol}.
     """
@@ -667,14 +676,26 @@ def agrupar_por_arbol(nombres) -> dict:
     presentes = {str(n).strip().upper() for n in nombres}
     numerado = re.compile(
         r"^(?P<base>.*?)(?:[\s_\-]+\d+|\(\d+\)|(?<=[A-Za-z])\d+)$")
+    repetido8 = re.compile(r"^(?P<inicio>.+)_\d+$")
+    origen = origen or {}
     out = {}
     for n in nombres:
-        txt = str(n).strip().upper()
+        txt = str(origen.get(n, n)).strip().upper()
         m = numerado.match(txt)
-        if not (m and m.group("base") in presentes):
-            m = dup.match(txt) or compacto.match(txt)
-        if m:
+        if m and m.group("base") in presentes:
             txt = m.group("base")
+        else:
+            m8 = (repetido8.match(txt)
+                  if len(txt) == TUCSON_MAX_CHARS_ID else None)
+            candidatos = [o for o in presentes
+                          if m8 and len(o) == TUCSON_MAX_CHARS_ID and o != txt
+                          and o[-1].isdigit() and o.startswith(m8.group("inicio"))]
+            if len(candidatos) == 1:
+                txt = candidatos[0]
+            else:
+                m = dup.match(txt) or compacto.match(txt)
+                if m:
+                    txt = m.group("base")
         m = radio.match(txt)
         out[n] = m.group("arbol") if m else txt
     return out
@@ -702,7 +723,11 @@ def rbar_entre_arboles(series_dict, nombres, min_overlap: int = 10) -> dict:
     Cuando cada árbol tiene un solo radio, rbar_eff es igual a rbar_bt y todo
     se reduce al caso simple.
     """
-    arbol = agrupar_por_arbol(nombres)
+    # Con el ID del archivo, un core repetido y renombrado va al árbol de su
+    # original aunque el nombre nuevo no lo diga.
+    origen = {n: series_dict[n].attrs.get("id_archivo", n) for n in nombres
+              if isinstance(series_dict.get(n), (pd.DataFrame, pd.Series))}
+    arbol = agrupar_por_arbol(nombres, origen)
     cols = {}
     for n in nombres:
         v = series_dict.get(n)
@@ -1047,9 +1072,10 @@ def nombre_repetido(sid: str, n: int, ocupados) -> str:
         ELA020BX  -> ELA020B2    ID de 8: el número reemplaza la última letra
         ELA02001  -> ELA020_2    termina en dígito: pegado sería otro árbol
 
-    `agrupar_por_arbol` reconoce las tres primeras como el mismo árbol. La
-    última pierde dígitos del número de árbol, que en 8 columnas no tiene
-    arreglo; quien llama avisa con el nombre nuevo.
+    `agrupar_por_arbol` reconoce las tres primeras por el nombre. La última
+    pierde dígitos del número de árbol, así que la reconoce por el ID del
+    archivo (`df.attrs["id_archivo"]`) o, en un archivo ya unido, porque es
+    el único ID de 8 de la lista que empieza igual.
 
     Si el candidato está ocupado se prueba el número siguiente. Termina
     siempre: los números de un mismo largo dan candidatos distintos entre sí,
@@ -1148,7 +1174,8 @@ def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.Dat
     se separa en series propias, renombradas con `nombre_repetido`
     (`ELA14b_2`, `CLL402A2`), que caben en el ID Tucson y que
     `agrupar_por_arbol` reconoce como el mismo árbol. El ID tal como está en
-    el archivo queda en `df.attrs["id_archivo"]`. Antes el segundo bloque
+    el archivo queda en `df.attrs["id_archivo"]`, y el divisor con que se
+    leyó, en `df.attrs["divisor"]`. Antes el segundo bloque
     sobrescribía al primero año por año y no quedaba rastro: en ELA.txt eso
     fundía dos cores de `ELA531A` en una sola serie de 650 años y hacía
     desaparecer 190 años de uno de los dos.
@@ -1232,6 +1259,7 @@ def leer_tucson_multi(ruta: str, avisos: list | None = None) -> dict[str, pd.Dat
         df = df.groupby("Anio").mean()
         df.sort_index(inplace=True)
         df.attrs["id_archivo"] = origen[sid]
+        df.attrs["divisor"] = _prec.get(origen[sid], TUCSON_DIVISOR)
         resultado[sid] = df
 
     if not resultado:

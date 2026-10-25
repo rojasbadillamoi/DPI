@@ -102,6 +102,31 @@ los 5.529 archivos Tucson de `Cronos`, 956 series de 137 archivos cambian de
 árbol, y los renombres agrupados con su original pasan de 2.969 a 3.113 de
 3.217. En las seis cronologías de validación el agrupamiento no cambia.
 
+Un ID de 8 que termina en dígito no deja lugar para el número sin comerse parte
+del número de árbol (`ELA02001` pasa a `ELA020_2`). Ese caso lo resuelve el ID
+con que la serie está en el archivo, que el lector anota en
+`df.attrs["id_archivo"]` y el Rbar por árbol le pasa a `agrupar_por_arbol`. En
+un archivo ya unido, `ELA020_2` va con `ELA02001` si es el único ID de 8 de la
+lista que empieza igual; si hay dos, no se adivina.
+
+## 0.7 Unir archivos corría de año las series con huecos y rompía las que no traían terminador **[error]**
+
+- **Huecos.** El escritor ponía los valores seguidos desde el primer año: todo lo
+  que venía después de un hueco quedaba corrido de año. En `ELA/ELA.txt`,
+  `ELA181`, `ELA231`, `ELA291` y `ELA321`. Ahora cada tramo empieza su línea en
+  el año en que sigue, que es como el lector reconoce un hueco. Un año sin dato
+  se escribe como hueco y no como un anillo de ancho cero.
+- **Series sin terminador.** Sin terminador no hay de dónde deducir la precisión
+  y la serie se lee sin escalar, como en dplR. El escritor la multiplicaba por
+  1000 igual que a las demás: `2072` salía `2072000`, que no cabe en las 6
+  columnas del campo, y la línea quedaba ilegible. Pasaba con `CLL431B` de
+  `CLL/CLL.TXT`. Ahora el lector anota el divisor en `df.attrs["divisor"]` y
+  esas series se escriben con sus valores tal como venían. Un valor que aun así
+  no quepa no se escribe: la unión se detiene con un error que nombra la serie.
+
+Sin huecos, el archivo unido sale idéntico byte a byte al de antes: comprobado
+con las seis cronologías de validación.
+
 ## 0.5 La precisión de los archivos Tucson estaba mal documentada
 
 El README decía que Tucson va en décimas de milímetro. DPI escribe en milésimas

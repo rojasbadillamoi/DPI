@@ -108,7 +108,9 @@ def ordenar_series(series_dict: dict) -> dict:
 # =============================================================================
 
 def _escribir_tucson_serie(codigo: str, anio_inicio: int,
-                            mediciones_mm: list[float], buffer: list[str]) -> None:
+                            mediciones_mm: list[float], buffer: list[str],
+                            anios: list[int] | None = None,
+                            factor: float = TUCSON_DIVISOR) -> None:
     """Agrega las líneas Tucson de UNA serie a una lista de líneas.
 
     Sigue el formato fijo de columnas (8 chars id + 4 chars año + 10 valores
@@ -118,59 +120,62 @@ def _escribir_tucson_serie(codigo: str, anio_inicio: int,
     Réplica de la lógica probada de ExportadorDendro._escribir_tucson
     (modulo_medicion.py), generalizada para escribir varias series al mismo
     buffer compartido.
+
+    `anios` da el año de cada medición. Si la serie tiene huecos, cada tramo
+    empieza su propia línea en el año en que sigue, que es como el lector
+    reconoce un hueco: un salto de año hacia adelante no parte la serie.
+    Antes los valores se escribían seguidos desde `anio_inicio` y todo lo que
+    venía después de un hueco quedaba corrido de año.
+
+    `factor` pasa de mm a los enteros del archivo: milésimas, salvo para una
+    serie que se leyó sin escalar porque no traía terminador, que va con
+    factor 1. Multiplicarla por 1000 la sacaba de las 6 columnas del campo y
+    el archivo quedaba ilegible; un valor que aun así no quepa no se escribe:
+    se avisa con un error.
     """
     codigo = codigo[:TUCSON_MAX_CHARS_ID]
+    if anios is None:
+        anios = range(anio_inicio, anio_inicio + len(mediciones_mm))
+    anios = [int(a) for a in anios]
 
     # Convertir mediciones mm → milésimas de mm (entero), reemplazar 999
     mods: list[int] = []
     for v in mediciones_mm:
         try:
-            ent = int(round(float(v) * TUCSON_DIVISOR))
+            ent = int(round(float(v) * factor))
         except (TypeError, ValueError):
             ent = 0
         if ent == 999:
             ent = TUCSON_VALOR_999
+        if not -99999 <= ent <= 999999:
+            raise ValueError(
+                f"La serie {codigo} tiene un valor ({ent}) que no cabe en las "
+                f"6 columnas de un campo Tucson.")
         mods.append(ent)
 
-    n = len(mods)
+    # Una línea nueva en cada década, y también donde la serie sigue tras un
+    # hueco. Sin huecos queda igual que antes: primera línea parcial hasta la
+    # década y luego líneas de 10.
     lineas_serie: list[str] = []
-    idx = 0
-
-    # Primera fila parcial si el año no es múltiplo de 10
-    resto = anio_inicio % 10
-    primeros = (10 - resto) if resto != 0 else 10
-    if primeros < 10:
-        cantidad = min(primeros, n - idx)
-        if cantidad > 0:
-            fila = f"{codigo:8s}{anio_inicio + idx:4d}"
-            for v in mods[idx: idx + cantidad]:
-                fila += f"{v:6d}"
-            lineas_serie.append(fila)
-            idx += cantidad
-
-    # Filas completas de 10 valores
-    while idx < n:
-        cantidad = min(10, n - idx)
-        fila = f"{codigo:8s}{anio_inicio + idx:4d}"
-        for v in mods[idx: idx + cantidad]:
-            fila += f"{v:6d}"
+    fila, previo, en_fila = "", None, 0
+    for anio, v in zip(anios, mods):
+        if previo is None or anio != previo + 1 or anio % 10 == 0 or en_fila == 10:
+            if fila:
+                lineas_serie.append(fila)
+            fila, en_fila = f"{codigo:8s}{anio:4d}", 0
+        fila += f"{v:6d}"
+        en_fila += 1
+        previo = anio
+    if fila:
         lineas_serie.append(fila)
-        idx += cantidad
 
-    # Marcador de fin de serie
-    if n == 0:
+    # Marcador de fin de serie: en la última línea si cabe, o en una nueva
+    if not mods:
         lineas_serie = [f"{codigo:8s}{anio_inicio:4d}{TUCSON_VALOR_FIN:6d}"]
+    elif en_fila >= 10:
+        lineas_serie.append(f"{codigo:8s}{previo + 1:4d}{TUCSON_VALOR_FIN:6d}")
     else:
-        # Si la última fila tenía 10 valores, agregamos una nueva fila con
-        # solo el marcador de fin para no exceder la columna
-        ultima = lineas_serie[-1]
-        # Contar valores en la última fila (cada uno ocupa 6 chars desde col 12)
-        n_valores_ultima = (len(ultima) - 12) // 6
-        if n_valores_ultima >= 10:
-            lineas_serie.append(
-                f"{codigo:8s}{anio_inicio + idx:4d}{TUCSON_VALOR_FIN:6d}")
-        else:
-            lineas_serie[-1] += f"{TUCSON_VALOR_FIN:6d}"
+        lineas_serie[-1] += f"{TUCSON_VALOR_FIN:6d}"
 
     buffer.extend(lineas_serie)
 
@@ -211,10 +216,18 @@ def escribir_tucson_merge(series_dict: dict[str, pd.DataFrame], ruta: str) -> di
         else:
             df_local = df
 
+        # Un año sin dato es un hueco, no un anillo de ancho cero.
         df_local = df_local.sort_index()
+        df_local = df_local[pd.notna(df_local["Ancho_mm"])]
+        if df_local.empty:
+            continue
         anio_inicio = int(df_local.index.min())
         mediciones = df_local["Ancho_mm"].tolist()
-        _escribir_tucson_serie(codigo, anio_inicio, mediciones, buffer)
+        # Una serie que se leyó sin escalar (no traía terminador) se escribe
+        # con sus valores tal como venían en el archivo.
+        factor = 1.0 if df.attrs.get("divisor") == 1.0 else TUCSON_DIVISOR
+        _escribir_tucson_serie(codigo, anio_inicio, mediciones, buffer,
+                               anios=list(df_local.index), factor=factor)
 
     with open(ruta, "w", encoding="utf-8", newline="\r\n") as f:
         for ln in buffer:
