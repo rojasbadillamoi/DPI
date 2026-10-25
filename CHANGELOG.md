@@ -10,10 +10,10 @@ capacidad, con **[nuevo]**.
 
 ---
 
-# 0. Versión 2.5.0 — lectura de archivos y localizador de quiebres
+# 0. Versión 2.5.0 — lectura y unión de archivos, y localizador de quiebres
 
-Correcciones en dos frentes: archivos Tucson que se leían mal sin avisar, y lo
-que el localizador de quiebres propone y califica. Sobre archivos bien formados
+Correcciones en tres frentes: archivos Tucson que se leían mal sin avisar, la
+unión de archivos, y lo que el localizador de quiebres propone y califica. Sobre archivos bien formados
 y sin IDs repetidos la lectura no cambia: las seis cronologías de validación del
 artículo se leen idénticas, serie por serie.
 
@@ -80,6 +80,11 @@ error: con anillos falsos, el año verdadero queda entre las ocho primeras
 candidatas el 70 % de las veces, frente al 36 %. Para los ausentes no cambia
 nada. El texto de la interfaz dice «anchos» cuando corresponde.
 
+## 0.5 La precisión de los archivos Tucson estaba mal documentada
+
+El README decía que Tucson va en décimas de milímetro. DPI escribe en milésimas
+y, al leer, deduce la escala de cada serie por su marcador de fin.
+
 ## 0.6 Unir archivos se colgaba al renombrar un ID de 8 caracteres **[error]**
 
 Con la estrategia «renombrar», el nombre libre se buscaba agregando `_2` y
@@ -126,11 +131,6 @@ lista que empieza igual; si hay dos, no se adivina.
 
 Sin huecos, el archivo unido sale idéntico byte a byte al de antes: comprobado
 con las seis cronologías de validación.
-
-## 0.5 La precisión de los archivos Tucson estaba mal documentada
-
-El README decía que Tucson va en décimas de milímetro. DPI escribe en milésimas
-y, al leer, deduce la escala de cada serie por su marcador de fin.
 
 ---
 
