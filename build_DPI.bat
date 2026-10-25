@@ -1,7 +1,7 @@
 @echo off
 :: =============================================================================
 :: build_DPI.bat — Script de construcción para Dendro Pixel Interface (DPI)
-:: Suite MoiCedrus — Moisés E. Rojas Badilla
+:: Suite MoiCedrus — Moisés E. Rojas-Badilla
 ::
 :: USO:
 ::   1. Abre una terminal (cmd o PowerShell) en la carpeta del proyecto.
@@ -25,7 +25,7 @@ set "ERR=[ERROR]"
 echo.
 echo  ============================================================
 echo   DPI Build Script — Suite MoiCedrus
-echo   Moisés E. Rojas Badilla
+echo   Moisés E. Rojas-Badilla
 echo  ============================================================
 echo.
 

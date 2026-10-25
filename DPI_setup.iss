@@ -1,6 +1,6 @@
 ; =============================================================================
 ; DPI_setup.iss — Script de Inno Setup para Dendro Pixel Interface (DPI)
-; Suite MoiCedrus — Moisés E. Rojas Badilla
+; Suite MoiCedrus — Moisés E. Rojas-Badilla
 ;
 ; USO:
 ;   1. Ejecuta primero build_DPI.bat para generar dist\DPI\
@@ -22,7 +22,7 @@
 AppName=Dendro Pixel Interface
 AppVersion=2.5.0
 AppVerName=Dendro Pixel Interface 2.5.0
-AppPublisher=Moisés E. Rojas Badilla
+AppPublisher=Moisés E. Rojas-Badilla
 AppPublisherURL=https://github.com/MoiCedrus
 AppSupportURL=https://github.com/MoiCedrus/DPI/issues
 AppUpdatesURL=https://github.com/MoiCedrus/DPI/releases
@@ -215,6 +215,6 @@ begin
   WizardForm.WelcomeLabel2.Caption :=
     'DPI es una herramienta de medición dendrocronológica sobre imágenes de alta resolución.' + #13#10 +
     'Parte de la suite MoiCedrus (GPL v3).' + #13#10#13#10 +
-    'Autor: Moisés E. Rojas Badilla';
+    'Autor: Moisés E. Rojas-Badilla';
 end;
 
