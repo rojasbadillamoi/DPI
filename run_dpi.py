@@ -75,17 +75,10 @@ def splash_msg(splash, msg):
 
 def main():
     from PyQt6.QtWidgets import QApplication
-    from PyQt6.QtGui import QIcon
 
-    from constantes import icono_app, ruta_icono
+    from constantes import configurar_aplicacion
     app = QApplication(sys.argv)
-    if ruta_icono():
-        app.setWindowIcon(icono_app())
-    # Identificador de escritorio. En Wayland el compositor no puede leer el
-    # ícono desde la ventana como hacía X11: busca un archivo .desktop cuyo
-    # nombre coincida con este identificador y saca el ícono de ahí. Sin esta
-    # línea el ícono sale en la ventana pero no en el dock.
-    app.setDesktopFileName("moicedrus-dpi")
+    configurar_aplicacion(app)
 
     splash = crear_splash(app)
 
@@ -115,8 +108,19 @@ if __name__ == "__main__":
     except SystemExit:
         pass
     except Exception:
+        # El registro va a la carpeta personal: la del programa no es
+        # escribible una vez instalado (Archivos de programa en Windows,
+        # /usr/lib en Linux), y ahí este mismo bloque fallaba. Después se
+        # relanza el error, para que el .exe muestre su aviso en vez de
+        # cerrarse sin decir nada.
+        import tempfile
         import traceback
-        log = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crash_log.txt")
-        with open(log, "w") as f:
-            traceback.print_exc(file=f)
-        traceback.print_exc()
+        for carpeta in (os.path.expanduser("~"), tempfile.gettempdir()):
+            try:
+                with open(os.path.join(carpeta, "DPI_crash_log.txt"), "w",
+                          encoding="utf-8") as f:
+                    traceback.print_exc(file=f)
+                break
+            except OSError:
+                continue
+        raise

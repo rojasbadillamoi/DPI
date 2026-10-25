@@ -160,3 +160,54 @@ def pixmap_icono(lado: int = 200):
     return pix.scaled(QSize(lado, lado),
                       Qt.AspectRatioMode.KeepAspectRatio,
                       Qt.TransformationMode.SmoothTransformation)
+
+
+def instalar_traduccion_espanol(app) -> None:
+    """Instala las traducciones estándar de Qt al español.
+
+    Sin esto, los diálogos internos de Qt (QFileDialog, QMessageBox,
+    confirmaciones de sobreescritura, etc.) aparecen en INGLÉS aun
+    cuando la app está completamente en español. Esto es porque Qt
+    no carga traducciones automáticamente — hay que instalarlas
+    explícitamente con QTranslator.
+
+    Las traducciones se buscan en la carpeta estándar del sistema
+    (QLibraryInfo.TranslationsPath); si no están, se ignora en silencio y
+    solo los diálogos internos quedan en inglés. Los archivos son
+    qtbase_es.qm (QFileDialog, QMessageBox, botones estándar) y qt_es.qm
+    (catálogo legacy de Qt 5).
+    """
+    from PyQt6.QtCore import QTranslator, QLocale, QLibraryInfo
+
+    ruta_traducciones = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    locale = QLocale(QLocale.Language.Spanish)
+
+    # Mantener referencias en el app para que no se recolecten
+    app._traducciones_qt = []
+    for prefijo in ("qtbase", "qt"):
+        tr = QTranslator(app)
+        if tr.load(locale, prefijo, "_", ruta_traducciones):
+            app.installTranslator(tr)
+            app._traducciones_qt.append(tr)
+
+
+def configurar_aplicacion(app) -> None:
+    """Todo lo que la aplicación necesita antes de mostrar una ventana.
+
+    Vive aquí, y no en main_anillos, porque lo usan los dos puntos de
+    entrada: run_dpi.py, que muestra el splash y no puede importar
+    main_anillos antes de tiempo, y main_anillos.py. Cuando cada uno lo hacía
+    por su cuenta divergieron: arrancando por run_dpi.py los diálogos de Qt
+    salían en inglés.
+    """
+    app.setApplicationName(APP_SIGLA)
+    app.setApplicationDisplayName(APP_NOMBRE)
+    app.setApplicationVersion(VERSION)
+    if ruta_icono():
+        app.setWindowIcon(icono_app())
+    # Identificador de escritorio. En Wayland el compositor no puede leer el
+    # ícono desde la ventana como hacía X11: busca un archivo .desktop cuyo
+    # nombre coincida con este identificador y saca el ícono de ahí. Sin esta
+    # línea el ícono sale en la ventana pero no en el dock.
+    app.setDesktopFileName("moicedrus-dpi")
+    instalar_traduccion_espanol(app)

@@ -570,54 +570,13 @@ class VentanaAnillos(QMainWindow):
 # Punto de entrada
 # =============================================================================
 
-def _instalar_traduccion_espanol(app: QApplication) -> None:
-    """Instala las traducciones estándar de Qt al español.
-
-    Sin esto, los diálogos internos de Qt (QFileDialog, QMessageBox,
-    confirmaciones de sobreescritura, etc.) aparecen en INGLÉS aun
-    cuando la app está completamente en español. Esto es porque Qt
-    no carga traducciones automáticamente — hay que instalarlas
-    explícitamente con QTranslator.
-
-    Las traducciones se buscan en orden:
-      1. Carpeta estándar del sistema (QLibraryInfo.TranslationsPath)
-      2. Si no se encuentran, se ignora silenciosamente (la app
-         sigue funcionando, solo los diálogos internos quedan en
-         inglés)
-
-    Los archivos .qm relevantes son:
-      - qtbase_es.qm  → QFileDialog, QMessageBox, botones estándar
-      - qt_es.qm      → catálogo legacy (Qt 5)
-    """
-    from PyQt6.QtCore import QTranslator, QLocale, QLibraryInfo
-
-    ruta_traducciones = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    locale = QLocale(QLocale.Language.Spanish)
-
-    # Mantener referencias en el app para que no se recolecten
-    app._traducciones_qt = []
-    for prefijo in ("qtbase", "qt"):
-        tr = QTranslator(app)
-        if tr.load(locale, prefijo, "_", ruta_traducciones):
-            app.installTranslator(tr)
-            app._traducciones_qt.append(tr)
-
 
 if __name__ == "__main__":
     logging.basicConfig(
         level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    from constantes import configurar_aplicacion
     app = QApplication(sys.argv)
-    app.setApplicationName(APP_SIGLA)
-    app.setApplicationDisplayName(APP_NOMBRE)
-    app.setApplicationVersion(VERSION)
-    if ruta_icono():
-        app.setWindowIcon(icono_app())
-    # Identificador de escritorio. En Wayland el compositor no puede leer el
-    # ícono desde la ventana como hacía X11: busca un archivo .desktop cuyo
-    # nombre coincida con este identificador y saca el ícono de ahí. Sin esta
-    # línea el ícono sale en la ventana pero no en el dock.
-    app.setDesktopFileName("moicedrus-dpi")
-    _instalar_traduccion_espanol(app)
+    configurar_aplicacion(app)
     ventana = VentanaAnillos()
     ventana.show()
     sys.exit(app.exec())

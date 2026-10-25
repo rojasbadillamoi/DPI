@@ -99,9 +99,12 @@ python -m PyInstaller ^
     --hidden-import "pandas._libs.tslibs.nattype" ^
     --hidden-import "pandas._libs.tslibs.timedeltas" ^
     --hidden-import "scipy.special._cython_special" ^
+    --hidden-import "matplotlib.backends.backend_agg" ^
+    --hidden-import "matplotlib.backends.backend_svg" ^
+    --hidden-import "matplotlib.backends.backend_pdf" ^
     --collect-all "pyqtgraph" ^
     --collect-all "cv2" ^
-    main_anillos.py
+    run_dpi.py
 
 if errorlevel 1 (
     echo.

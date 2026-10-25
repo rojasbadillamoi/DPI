@@ -132,6 +132,25 @@ lista que empieza igual; si hay dos, no se adivina.
 Sin huecos, el archivo unido sale idéntico byte a byte al de antes: comprobado
 con las seis cronologías de validación.
 
+## 0.8 En Windows no aparecía el splash, y en Linux los diálogos salían en inglés **[error]**
+
+DPI tiene dos puntos de entrada: `run_dpi.py`, que muestra el splash mientras
+carga los módulos, y `main_anillos.py`. Desde la 2.3.0 el `.exe` de Windows se
+compilaba desde `main_anillos.py`, así que en Windows el splash no se mostraba
+nunca. Y cada uno configuraba la aplicación por su cuenta, y habían divergido:
+arrancando por `run_dpi.py` —que es como arranca el `.deb`— no se instalaba la
+traducción de Qt al español, de modo que los diálogos de abrir y guardar y los
+botones estándar salían en inglés, y el programa se presentaba como
+`run_dpi.py` y sin versión.
+
+Ahora la configuración vive en un solo lugar, `configurar_aplicacion`, que usan
+los dos, y el `.exe` se compila desde `run_dpi.py`. El registro de un error al
+arrancar se escribe en la carpeta personal, como `DPI_crash_log.txt`, porque la
+del programa no es escribible una vez instalado; después el error se relanza,
+para que Windows muestre su aviso en vez de cerrar el programa sin decir nada.
+`build_DPI.bat` declara además los backends de matplotlib que usa la
+exportación de figuras a SVG y PDF, que `DPI.spec` tenía y el `.bat` no.
+
 ---
 
 # 0. Versión 2.4.1 — el orden del AR agrupado
