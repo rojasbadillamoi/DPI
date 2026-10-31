@@ -13,7 +13,9 @@ capacidad, con **[nuevo]**.
 # 0. Versión 2.5.0 — lectura y unión de archivos, y localizador de quiebres
 
 Correcciones en tres frentes: archivos Tucson que se leían mal sin avisar, la
-unión de archivos, y lo que el localizador de quiebres propone y califica. Sobre archivos bien formados
+unión de archivos, y lo que el localizador de quiebres propone y califica. Y
+tres agregados en Co-datación: mover la serie año a año, un eje a la derecha
+para los mm y guardar la correlación móvil. Sobre archivos bien formados
 y sin IDs repetidos la lectura no cambia: las seis cronologías de validación del
 artículo se leen idénticas, serie por serie.
 
@@ -150,6 +152,57 @@ del programa no es escribible una vez instalado; después el error se relanza,
 para que Windows muestre su aviso en vez de cerrar el programa sin decir nada.
 `build_DPI.bat` declara además los backends de matplotlib que usa la
 exportación de figuras a SVG y PDF, que `DPI.spec` tenía y el `.bat` no.
+
+## 0.9 Mover la serie con − y + en Co-datación **[nuevo]**
+
+Probar una serie en otra posición obligaba a pasar cada vez por el diálogo del
+año base. Bajo el gráfico de arriba, **−** y **+** mueven ahora la serie
+seleccionada un año hacia el pasado o hacia el presente, y al dejarlos
+presionados recorren varios años. Con dos series marcadas, la correlación móvil
+se recalcula sola al soltar el botón. Si la serie queda sin solape suficiente, el
+gráfico de abajo se limpia y lo dice en el título: la curva anterior ya no
+describiría la posición en que quedó.
+
+Es un cambio de datación, no una vista: se exporta con los años nuevos y
+restaurar las correcciones de anillos no lo deshace. Para eso, `↺ Volver`
+devuelve la serie a donde estaba. Una prueba de corrección en curso se descarta
+y las sugerencias pendientes se borran, porque guardan la serie con los años de
+antes y aplicarlas la devolvería a esa datación. Las cronologías no se mueven:
+son la referencia.
+
+## 0.10 Eje derecho para los anchos en mm **[nuevo]**
+
+Una cronología en índice y una serie en mm compartían un solo eje, rotulado
+según el modo y no según lo que hubiera dibujado: con el Modo COFECHA apagado
+decía «mm» aunque hubiera un índice, y la curva de menor rango quedaba aplastada.
+
+Ahora, si conviven las dos unidades, las series en mm pasan a un eje a la derecha
+con su propia leyenda, y el izquierdo queda para el índice. Con una sola unidad
+hay un solo eje, rotulado con lo que muestra. Cada eje llena el alto del gráfico,
+el zoom y el arrastre mueven las curvas juntas, una serie en mm más larga que la
+cronología no queda cortada, y funciona igual en el modo de barras. La descarga
+respeta los dos ejes y deja cada leyenda a su lado.
+
+Lo transformado se considera índice, y una serie sin transformar, anchos. Una
+cronología es índice si su tipo es residual o estándar, como las que crea DPI, y
+si no se conoce, si su media cae entre 0.9 y 1.1. La ventana es más estrecha que
+el 0.5–1.5 usado para estandarizar porque la media cruda de una especie de
+crecimiento lento también ronda 1 mm: de 1968 archivos Tucson en mm, el 83 % cae
+en 0.5–1.5 y el 12 % en 0.9–1.1. Las 36 cronologías en índice de ARSTAN medidas
+van de 0.915 a 1.003, así que ninguna queda afuera.
+
+## 0.11 Guardar el gráfico de correlación móvil **[nuevo]**
+
+La barra de ese gráfico trae ahora el botón `💾 Descargar`, con las mismas
+opciones que el de arriba. La figura incluye las líneas de r = 0 y r = 0.40, y
+los puntos de las sugerencias.
+
+## 0.12 La leyenda del gráfico no seguía la paleta **[error]**
+
+Los rótulos de la leyenda quedaban en gris aunque cambiara el tema: el color se
+anotaba, pero no se aplicaba a los rótulos que ya estaban en ella. Y en las
+figuras descargadas el 📚 de las cronologías salía como un cuadrado vacío, porque
+matplotlib no tiene ese emoji; ahora se omite.
 
 ---
 

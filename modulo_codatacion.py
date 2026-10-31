@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import (
     QColor, QFont, QKeySequence, QShortcut, QPainter, QPalette,
 )
-from PyQt6.QtCore import Qt, QSettings, QEvent
+from PyQt6.QtCore import Qt, QSettings, QEvent, QTimer
 
 from estilos import SECUNDARIO_QSS, color_secundario
 import estilos_graficos as _gr
@@ -291,9 +291,9 @@ def _crear_barra_zoom(plot_widget, *, nombre_exportar: str = "",
     mueve (pan).
 
     Con `nombre_exportar` se agrega además el botón de descargar el gráfico.
-    Es opcional y no automático a propósito: esta barra la usan también los
-    gráficos auxiliares (correlación móvil, perfil de datación), donde la
-    descarga para publicar no tiene sentido y solo sería ruido.
+    Es opcional y no automático a propósito: esta barra la usan también
+    gráficos auxiliares, como el perfil de datación, donde la descarga para
+    publicar no tiene sentido y solo sería ruido.
     """
     vb = plot_widget.getViewBox()
     cont = QWidget()
@@ -7886,6 +7886,9 @@ class PanelCodatacion(QWidget):
         self._tbp_actuales: list[float] = []
         self._n_actuales: list[int] = []
 
+        # Años que cada serie lleva movida con los botones − y + del gráfico.
+        self._desfase_manual: dict[str, int] = {}
+
         # Datos de la correlación móvil (verificar_datacion / buscar_errores)
         self._stats_movil_years: list[float] = []
         self._stats_movil_r: list[float] = []
@@ -8388,6 +8391,7 @@ class PanelCodatacion(QWidget):
         _agregar_hover_anio(self.grafico)
         self.grafico.showGrid(x=True, y=True, alpha=0.3)
         self.grafico.addLegend()
+        self._eje_der = _gr.EjeDerecho(self.grafico)
         _gr.aplicar_a_pyqtgraph(self.grafico)
         _cont_grafico = QWidget()
         _lay_grafico = QVBoxLayout(_cont_grafico)
@@ -8422,7 +8426,47 @@ class PanelCodatacion(QWidget):
         # queda libre para los controles de los gráficos de abajo.
         _barra_sup.layout().insertWidget(
             _barra_sup.layout().count() - 1, self.btn_grafico_barras)
+
+        # Mover la serie seleccionada año a año, mirando cómo calza con la
+        # cronología: es lo mismo que el desfase del skeleton, pero sin salir
+        # de este gráfico y sin pasar por el diálogo del año base. Al dejar
+        # presionado se repite, para recorrer varios años de una vez.
+        _fila_ctrl_graf.addWidget(QLabel("Mover serie:"))
+        self.btn_serie_menos = QPushButton("−")
+        self.btn_serie_menos.setToolTip(
+            "Mover la serie seleccionada un año hacia el PASADO.\n"
+            "Mantén presionado para recorrer varios años.")
+        self.btn_serie_menos.clicked.connect(lambda: self._mover_serie(-1))
+        self.btn_serie_mas = QPushButton("+")
+        self.btn_serie_mas.setToolTip(
+            "Mover la serie seleccionada un año hacia el PRESENTE.\n"
+            "Mantén presionado para recorrer varios años.")
+        self.btn_serie_mas.clicked.connect(lambda: self._mover_serie(+1))
+        for _btn in (self.btn_serie_menos, self.btn_serie_mas):
+            _btn.setMaximumWidth(36)
+            _btn.setAutoRepeat(True)
+            _btn.setAutoRepeatDelay(400)
+            _btn.setAutoRepeatInterval(120)
+            _fila_ctrl_graf.addWidget(_btn)
+        self.lbl_desfase = QLabel("")
+        _fila_ctrl_graf.addWidget(self.lbl_desfase)
+        self.btn_volver_desfase = QPushButton("↺ Volver")
+        self.btn_volver_desfase.setToolTip(
+            "Devuelve la serie al año en que estaba antes de moverla.")
+        self.btn_volver_desfase.clicked.connect(self._volver_desfase)
+        _fila_ctrl_graf.addWidget(self.btn_volver_desfase)
         _fila_ctrl_graf.addStretch()
+
+        # La correlación móvil espera a que se suelte el botón: recalcularla
+        # en cada paso de la repetición trabaría el movimiento.
+        self._timer_cofechado = QTimer(self)
+        self._timer_cofechado.setSingleShot(True)
+        self._timer_cofechado.setInterval(200)
+        self._timer_cofechado.timeout.connect(self._refrescar_cofechado)
+
+        self.lista_series.currentItemChanged.connect(
+            self._actualizar_mover_serie)
+        self._actualizar_mover_serie()
 
         _cont_ctrl_graf = QWidget()
         _cont_ctrl_graf.setLayout(_fila_ctrl_graf)
@@ -8450,7 +8494,11 @@ class PanelCodatacion(QWidget):
         # Controles de zoom propios de ESTA pestaña: cada gráfico de abajo se
         # maneja por su cuenta, así se puede dejar uno encuadrado en un tramo
         # mientras se explora el otro.
-        layout_offset.addWidget(_crear_barra_zoom(self.grafico_offset))
+        layout_offset.addWidget(_crear_barra_zoom(
+            self.grafico_offset, nombre_exportar="correlacion_movil",
+            lineas_h_exportar=((0.0, ""),
+                               (UMBRAL_ANCLA_DEFECTO,
+                                f"r = {UMBRAL_ANCLA_DEFECTO:.2f}"))))
 
         self.lbl_stats = QLabel("")
         self.lbl_stats.setWordWrap(False)
@@ -9215,6 +9263,7 @@ class PanelCodatacion(QWidget):
         for nombre in nombres_a_eliminar:
             self.series_datos.pop(nombre, None)
             self.series_originales.pop(nombre, None)
+            self._desfase_manual.pop(nombre, None)
 
         for i in range(self.lista_series.count() - 1, -1, -1):
             if self.lista_series.item(i).text() in nombres_set:
@@ -9741,12 +9790,13 @@ class PanelCodatacion(QWidget):
                 pass
             self.grafico.plotItem.legend = None
         self.grafico.addLegend()
+        self._eje_der.limpiar()
 
         modo_cofecha = self.btn_modo_cofecha.isChecked()
         modo_barras = (hasattr(self, "btn_grafico_barras") and
                        self.btn_grafico_barras.isChecked())
         graficadas = 0
-        series_a_dibujar = []  # [(nombre, valores, color)] usado en modo barras
+        series_a_dibujar = []  # [(nombre, valores, color, en_mm)]
         for i in range(self.lista_series.count()):
             item = self.lista_series.item(i)
             if item.checkState() != Qt.CheckState.Checked:
@@ -9775,6 +9825,7 @@ class PanelCodatacion(QWidget):
                         serie_mm, es_crono)
                 except Exception:
                     valores = serie_mm
+                    transformar = False
             else:
                 valores = serie_mm
 
@@ -9783,27 +9834,152 @@ class PanelCodatacion(QWidget):
                 continue
 
             color = COLORES_SERIES[graficadas % len(COLORES_SERIES)]
-            if modo_barras:
-                # Se acumulan para dibujarlas después: hay que saber cuántas
-                # series hay para repartir el ancho de las barras por año.
-                series_a_dibujar.append((nombre, valores, color))
-            else:
-                self.grafico.plot(
+            # Se acumulan para dibujarlas después: el eje de cada curva depende
+            # de si hay otras en la otra unidad, y las barras necesitan saber
+            # cuántas series hay para repartir el ancho por año.
+            series_a_dibujar.append((
+                nombre, valores, color,
+                not self._curva_es_indice(nombre, valores, transformar)))
+            graficadas += 1
+
+        # Un solo eje mientras todas las curvas estén en la misma unidad. Con
+        # índices y mm juntos, los mm pasan al eje derecho: la izquierda queda
+        # siempre para el índice.
+        hay_mm = any(en_mm for *_, en_mm in series_a_dibujar)
+        hay_indice = any(not en_mm for *_, en_mm in series_a_dibujar)
+        dos_ejes = hay_mm and hay_indice
+        series_a_dibujar = [(n, v, c, dos_ejes and en_mm)
+                            for n, v, c, en_mm in series_a_dibujar]
+
+        if modo_barras and series_a_dibujar:
+            self._dibujar_barras_desviacion(series_a_dibujar)
+        elif series_a_dibujar:
+            for nombre, valores, color, al_eje_der in series_a_dibujar:
+                destino = self._eje_der if al_eje_der else self.grafico
+                destino.plot(
                     valores.index.to_numpy(dtype=float),
                     valores.to_numpy(dtype=float),
                     pen=pg.mkPen(color, width=2),
                     name=nombre,
                 )
-            graficadas += 1
 
-        if modo_barras and series_a_dibujar:
-            self._dibujar_barras_desviacion(series_a_dibujar)
+        rotulo_mm, rotulo_indice = ("Ancho de anillo (mm)",
+                                    "Índice de ancho de anillo (RWI)")
+        self.grafico.setLabel("left",
+                              rotulo_indice if hay_indice else rotulo_mm)
+        self._eje_der.ajustar(rotulo_mm)
+        # La leyenda recién creada nace sin la paleta del gráfico.
+        _gr.aplicar_a_pyqtgraph(self.grafico)
 
-        # Actualizar etiqueta del eje Y según el modo
-        if modo_cofecha:
-            self.grafico.setLabel("left", "Índice estandarizado (media ~1)")
+        self._actualizar_mover_serie()
+
+    def _curva_es_indice(self, nombre: str, valores: pd.Series,
+                         transformada: bool) -> bool:
+        """¿La curva es un índice adimensional (RWI) o anchos en mm?
+
+        Lo transformado siempre es índice, y una serie sin transformar son sus
+        anchos. La duda está en las cronologías, que se cargan tal como vienen
+        en el archivo y pueden estar en cualquiera de las dos unidades: se usa
+        el tipo si se conoce y, si no, la media, porque un índice vive en
+        torno a 1.
+
+        La ventana es más estrecha que el 0.5-1.5 de
+        `_transformar_para_correlacion` a propósito. En especies de crecimiento
+        lento la media cruda también ronda 1 mm: de 1968 archivos Tucson en mm,
+        el 83 % cae en 0.5-1.5 y el 12 % en 0.9-1.1. Las 36 cronologías en
+        índice de ARSTAN que se midieron van de 0.915 a 1.003, así que esta
+        ventana no deja ninguna afuera.
+        """
+        if transformada:
+            return True
+        if not nombre.startswith("📚"):
+            return False
+        if nombre == f"📚 {self._nombre_cronologia_activa}":
+            meta = self.meta_cronologia or {}
+            if (meta.get("tipo_cronologia") or "").lower() in ("residual",
+                                                               "standard"):
+                return True
+        return 0.9 < float(valores.mean()) < 1.1
+
+    def _serie_a_mover(self) -> str | None:
+        """Serie que mueven los botones − y +. Nunca una cronología: es la
+        referencia contra la que se compara."""
+        nombre = self._serie_seleccionada()
+        if nombre is None:
+            marcadas = self._series_marcadas()
+            nombre = marcadas[0] if len(marcadas) == 1 else None
+        if nombre is None or nombre.startswith("📚"):
+            return None
+        return nombre
+
+    def _actualizar_mover_serie(self, *_):
+        """Deja los botones − y + y su rótulo según la serie seleccionada."""
+        nombre = self._serie_a_mover()
+        self.btn_serie_menos.setEnabled(nombre is not None)
+        self.btn_serie_mas.setEnabled(nombre is not None)
+        desfase = self._desfase_manual.get(nombre, 0)
+        self.btn_volver_desfase.setVisible(desfase != 0)
+        if nombre is None:
+            self.lbl_desfase.setText("selecciona una serie")
+        elif desfase:
+            self.lbl_desfase.setText(f"{nombre}: {desfase:+d} años")
         else:
-            self.grafico.setLabel("left", "Ancho de anillo (mm)")
+            self.lbl_desfase.setText(nombre)
+
+    def _mover_serie(self, delta: int):
+        """Mueve la serie seleccionada `delta` años (− pasado, + presente).
+
+        Las dos copias se mueven por igual, cada una con sus propios valores:
+        es un cambio de datación, así que restaurar las correcciones de
+        anillos no debe deshacerlo. Para eso está `_volver_desfase`.
+        """
+        nombre = self._serie_a_mover()
+        if nombre is None or delta == 0:
+            return
+        if self._prueba_activa and self._prueba_nombre == nombre:
+            self._descartar_prueba(silencioso=True)
+        for copias in (self.series_datos, self.series_originales):
+            if nombre in copias:
+                df = copias[nombre].copy()
+                df.index = df.index + delta
+                copias[nombre] = df
+        self._desfase_manual[nombre] = (
+            self._desfase_manual.get(nombre, 0) + delta)
+        self._cache_comparacion = None
+        # Una sugerencia guarda la serie corregida con los años que tenía:
+        # aplicarla ahora la devolvería a la datación de antes.
+        if nombre in (self._nombre_problema, self._nombre_referencia):
+            self._limpiar_preview()
+            self._sugerencias.clear()
+            self.tabla_sugerencias.setRowCount(0)
+            self.btn_aplicar.setEnabled(False)
+        self.graficar_series()
+        self._timer_cofechado.start()
+
+    def _volver_desfase(self):
+        nombre = self._serie_a_mover()
+        if nombre is not None:
+            self._mover_serie(-self._desfase_manual.get(nombre, 0))
+
+    def _refrescar_cofechado(self):
+        """Recalcula la correlación móvil tras mover una serie.
+
+        A diferencia de `verificar_datacion`, no avisa de nada: se dispara
+        solo. Sin solape suficiente se limpia el gráfico, porque la curva
+        anterior ya no describe la posición en que quedó la serie.
+        """
+        marcadas = self._series_marcadas()
+        if len(marcadas) != 2:
+            return
+        d1, d2, _, _ = self._preparar_diferencias_log(
+            *self._ordenar_ref_problema(marcadas[0], marcadas[1]))
+        if len(d1.index.intersection(d2.index)) < OVERLAP_MINIMO_ANALISIS:
+            self.grafico_offset.clear()
+            self.grafico_offset.setTitle(
+                "Sin solape suficiente entre la serie y la referencia")
+            self.lbl_stats.setVisible(False)
+            return
+        self.verificar_datacion()
 
     def _dibujar_barras_desviacion(self, series: list):
         """Dibuja las series como barras que salen de su MEDIA.
@@ -9820,7 +9996,8 @@ class PanelCodatacion(QWidget):
         # Desplazamiento para centrar el grupo de barras en el año.
         offset_base = -ancho_total / 2 + ancho_barra / 2
 
-        for k, (nombre, valores, color) in enumerate(series):
+        for k, (nombre, valores, color, al_eje_der) in enumerate(series):
+            destino = self._eje_der if al_eje_der else self.grafico
             anios = valores.index.to_numpy(dtype=float)
             vals = valores.to_numpy(dtype=float)
             media = float(np.nanmean(vals))
@@ -9839,19 +10016,21 @@ class PanelCodatacion(QWidget):
                 x=x, height=desv, width=ancho_barra * 0.9, y0=media,
                 brushes=brushes, pen=pg.mkPen(None),
             )
-            self.grafico.addItem(barras)
+            destino.addItem(barras)
 
             # Línea de la media (el "eje" de la serie), punteada en su color.
             linea = pg.InfiniteLine(
                 pos=media, angle=0,
                 pen=pg.mkPen(color, width=1, style=Qt.PenStyle.DashLine),
             )
-            self.grafico.addItem(linea)
+            destino.addItem(linea)
 
             # Entrada de leyenda (BarGraphItem no la agrega solo).
             try:
                 muestra = pg.PlotDataItem(pen=pg.mkPen(color, width=6))
-                self.grafico.plotItem.legend.addItem(muestra, nombre)
+                leyenda = (self._eje_der.leyenda if al_eje_der
+                           else self.grafico.plotItem.legend)
+                leyenda.addItem(muestra, nombre)
             except Exception:
                 pass
 

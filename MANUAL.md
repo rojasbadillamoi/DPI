@@ -263,6 +263,34 @@ Lo primero que hay que leer no es el color sino la **forma de la caída**:
 > recupera** es otra cosa: supresión, daño, serie mal asignada. El localizador
 > de quiebres sirve para la primera, no para la segunda.
 
+### Mover una serie año a año
+
+Bajo el gráfico de arriba están los botones **−** y **+**. Mueven la serie
+seleccionada —la fila azul de la lista— un año hacia el pasado o hacia el
+presente, y si los dejas presionados recorren varios años seguidos. Así ves cómo
+calza con la cronología sin volver a escribir el año de inicio. Con dos series
+marcadas, la correlación móvil se recalcula sola al soltar el botón.
+
+Al lado aparece cuántos años lleva movida la serie, y `↺ Volver` la deja donde
+estaba. Las cronologías no se mueven: son la referencia.
+
+Moverla cambia su datación de verdad: lo que exportes sale con los años nuevos,
+y restaurar las correcciones de anillos no deshace el movimiento. Las sugerencias
+pendientes de esa serie se borran, porque estaban calculadas para los años
+anteriores.
+
+### Series en mm junto a una cronología en índice
+
+Si en el gráfico conviven índices y anchos en mm, los mm pasan a un eje a la
+derecha, con su propia leyenda, y el izquierdo queda para el índice (RWI). Cada
+curva usa todo el alto del gráfico, y el zoom las mueve juntas. Si todas están en
+la misma unidad, hay un solo eje. La figura que descargues sale igual.
+
+Las cronologías que crea DPI son siempre índice. Una cargada desde un archivo se
+reconoce por su media: entre 0.9 y 1.1 cuenta como índice. Si tienes una
+cronología cruda cuya media cae justo ahí, irá al eje izquierdo rotulada como
+índice; los datos no cambian, solo el rótulo del eje.
+
 ---
 
 ## 6. Cuando una serie no cofecha
@@ -452,7 +480,8 @@ Dos detalles que ahorran trabajo:
 - **Puedes trabajar en oscuro y exportar en Claro o Sepia.** La paleta de la
   figura es independiente del tema del programa.
 - **Se exporta exactamente lo que estás viendo.** Si ocultaste una serie desde
-  la leyenda, no sale en la figura.
+  la leyenda, no sale en la figura. Si el gráfico tiene eje derecho, la figura
+  también.
 
 Las preferencias —paleta, formato, resolución, tamaño— y la carpeta de la última
 figura quedan guardadas, así que la segunda figura sale con dos clics.

@@ -114,9 +114,15 @@ def aplicar_a_pyqtgraph(widget, nombre: str | None = None) -> None:
         titulo = item.titleLabel.text if item.titleLabel is not None else ""
         if titulo:
             item.setTitle(titulo, color=p["texto"])
-        leyenda = item.legend
-        if leyenda is not None:
+        eje_der = getattr(widget, "eje_derecho", None)
+        for leyenda in (item.legend, eje_der.leyenda if eje_der else None):
+            if leyenda is None:
+                continue
             leyenda.setLabelTextColor(p["texto"])
+            # setLabelTextColor solo anota el color: los rótulos que ya están
+            # en la leyenda no cambian hasta que se les reponga el texto.
+            for _muestra, rotulo in leyenda.items:
+                rotulo.setText(rotulo.text)
             try:
                 leyenda.setBrush(p["fondo"])
                 leyenda.setPen(p["rejilla"])
@@ -148,6 +154,124 @@ def aplicar_a_todos(raiz, nombre: str | None = None) -> int:
     return len(graficos)
 
 
+class EjeDerecho:
+    """Segundo eje Y, a la derecha de un `pg.PlotWidget`, con su propia leyenda.
+
+    Sirve para superponer curvas en otra unidad: índices (RWI, media ~1) a la
+    izquierda y anchos en mm a la derecha. En un solo eje la curva de menor
+    rango queda aplastada, que es justo lo que se quiere comparar.
+
+    pyqtgraph lo resuelve con un segundo ViewBox encimado al del gráfico. Queda
+    DEBAJO del PlotItem (z negativo): el fondo del principal es transparente,
+    así que sus curvas se ven igual, y el ratón llega siempre al principal.
+    Por eso el zoom y el arrastre se manejan en un solo lugar, y este ViewBox
+    solo copia: la X va enlazada y la Y sigue al principal por un mapa lineal.
+
+    El gráfico guarda una referencia en `widget.eje_derecho`, por donde la
+    paleta y la exportación encuentran estas curvas.
+    """
+
+    def __init__(self, widget):
+        import pyqtgraph as pg
+        self._pg = pg
+        self._item = widget.getPlotItem()
+        self._principal = self._item.vb
+
+        self.vb = pg.ViewBox(enableMenu=False)
+        self.vb.setZValue(-1)
+        self.vb.disableAutoRange()
+        self._item.scene().addItem(self.vb)
+        self._eje = self._item.getAxis("right")
+        self._eje.linkToView(self.vb)
+        self.vb.setXLink(self._principal)
+
+        self.leyenda = pg.LegendItem(offset=(-30, 30))
+        self.leyenda.setParentItem(self._principal)
+
+        # El auto-rango del principal no mira este ViewBox: una serie en mm más
+        # larga que la cronología quedaría cortada, incluso con «Ver todo».
+        # Esta curva invisible le hace notar hasta dónde llegan los años.
+        self._alcance_x = pg.PlotDataItem(pen=pg.mkPen((0, 0, 0, 0)))
+        self._principal.addItem(self._alcance_x)
+
+        self.curvas: list = []
+        self._items: list = []
+        self._base = None   # ((y0, y1) del principal, (y0, y1) de este eje)
+
+        self._principal.sigResized.connect(self._seguir_geometria)
+        self._principal.sigYRangeChanged.connect(self._seguir_rango_y)
+        widget.eje_derecho = self
+        self.limpiar()
+        self._seguir_geometria()
+
+    @property
+    def activo(self) -> bool:
+        return bool(self._items)
+
+    def limpiar(self) -> None:
+        """Quita todo y oculta el eje. Va antes de cada repintado."""
+        self.vb.clear()
+        self.leyenda.clear()
+        self.curvas.clear()
+        self._items.clear()
+        self._base = None
+        self._alcance_x.setData([], [])
+        self.vb.setVisible(False)
+        self.leyenda.setVisible(False)
+        self._item.hideAxis("right")
+
+    def plot(self, x, y, *, pen, name: str):
+        """Agrega una curva y su entrada en la leyenda de la derecha."""
+        curva = self._pg.PlotDataItem(x, y, pen=pen, name=name)
+        self.addItem(curva)
+        self.curvas.append(curva)
+        self.leyenda.addItem(curva, name)
+        return curva
+
+    def addItem(self, item) -> None:
+        self.vb.addItem(item)
+        self._items.append(item)
+
+    def ajustar(self, etiqueta: str) -> None:
+        """Muestra el eje con su rótulo. Va después de agregar las curvas."""
+        if not self._items:
+            return
+        self._item.setLabel("right", etiqueta)
+        # showGrid vale para los cuatro lados: sin esto, cada eje Y dibuja su
+        # propia rejilla y las dos no coinciden.
+        self._eje.setGrid(False)
+        self.vb.setVisible(True)
+        self.leyenda.setVisible(bool(self.leyenda.items))
+
+        x_der, y_der = self.vb.childrenBounds()
+        _, y_izq = self._principal.childrenBounds()
+        if None in (*y_izq, *y_der) or y_izq[0] == y_izq[1] or y_der[0] == y_der[1]:
+            return
+        self._base = (tuple(y_izq), tuple(y_der))
+        if None not in x_der:
+            medio = (y_izq[0] + y_izq[1]) / 2
+            self._alcance_x.setData(list(x_der), [medio, medio])
+        self._seguir_geometria()
+        self._seguir_rango_y()
+
+    def _seguir_geometria(self, *_) -> None:
+        # No sceneBoundingRect(): le suma medio píxel a cada lado que aplica.
+        self.vb.setGeometry(
+            self._principal.mapRectToScene(self._principal.rect()))
+        self.vb.linkedViewChanged(self._principal, self.vb.XAxis)
+
+    def _seguir_rango_y(self, *_) -> None:
+        # La base va de los datos, no de lo que se ve: así cada eje llena el
+        # alto del gráfico con «Ver todo», y un zoom o un arrastre en Y mueve
+        # las dos curvas juntas sin que se pierda la relación entre ellas.
+        if self._base is None:
+            return
+        (a0, a1), (b0, b1) = self._base
+        y0, y1 = self._principal.viewRange()[1]
+        m = (b1 - b0) / (a1 - a0)
+        self.vb.setYRange(b0 + (y0 - a0) * m, b0 + (y1 - a0) * m, padding=0)
+
+
 def curvas_desde_pyqtgraph(widget) -> list[dict]:
     """Lee las curvas que ya están dibujadas en un `pg.PlotWidget`.
 
@@ -162,12 +286,25 @@ def curvas_desde_pyqtgraph(widget) -> list[dict]:
     if widget is None:
         return curvas
     item = widget.getPlotItem()
-    for d in item.listDataItems():
+    eje_der = getattr(widget, "eje_derecho", None)
+    por_eje = [(d, "izq") for d in item.listDataItems()]
+    if eje_der is not None:
+        por_eje += [(d, "der") for d in eje_der.curvas]
+    for d, eje in por_eje:
         try:
             if not d.isVisible():
                 continue           # respetar lo ocultado desde la leyenda
             x, y = d.getData()
             if x is None or y is None or len(x) == 0:
+                continue
+            # Los puntos sueltos (como las sugerencias de la correlación
+            # móvil) no tienen línea que dibujar: su color es el del relleno.
+            if isinstance(d, pg.ScatterPlotItem):
+                curvas.append({
+                    "nombre": _nombre_de_item(d),
+                    "x": list(x), "y": list(y), "eje": eje, "marcador": True,
+                    "color": pg.mkBrush(d.opts.get("brush")).color().name(),
+                })
                 continue
             color, estilo, ancho = None, "-", 1.6
             lapiz = (getattr(d, "opts", {}) or {}).get("pen")
@@ -183,7 +320,7 @@ def curvas_desde_pyqtgraph(widget) -> list[dict]:
                     estilo = ":"
             curvas.append({
                 "nombre": _nombre_de_item(d),
-                "x": list(x), "y": list(y),
+                "x": list(x), "y": list(y), "eje": eje,
                 "color": color, "estilo": estilo, "ancho": ancho,
             })
         except Exception:
@@ -196,18 +333,24 @@ def _nombre_de_item(d) -> str:
         n = d.name()
     except Exception:
         n = None
-    return str(n) if n else ""
+    # El libro de las cronologías es un emoji: matplotlib no lo tiene en sus
+    # fuentes y en la figura saldría un cuadrado vacío.
+    return str(n).replace("📚 ", "") if n else ""
 
 
 def textos_desde_pyqtgraph(widget) -> dict:
     """Título y rótulos de ejes del gráfico, para reusarlos en la figura."""
-    datos = {"titulo": "", "etiqueta_x": "", "etiqueta_y": ""}
+    datos = {"titulo": "", "etiqueta_x": "", "etiqueta_y": "",
+             "etiqueta_y_der": ""}
     try:
         item = widget.getPlotItem()
         if item.titleLabel is not None:
             datos["titulo"] = item.titleLabel.text or ""
         datos["etiqueta_x"] = item.getAxis("bottom").labelText or ""
         datos["etiqueta_y"] = item.getAxis("left").labelText or ""
+        eje_der = getattr(widget, "eje_derecho", None)
+        if eje_der is not None and eje_der.activo:
+            datos["etiqueta_y_der"] = item.getAxis("right").labelText or ""
     except Exception:
         pass
     return datos
@@ -224,13 +367,16 @@ def exportar_figura(curvas, ruta: str, *, nombre_paleta: str = "Claro",
                     titulo: str = "", etiqueta_x: str = "Año",
                     etiqueta_y: str = "", dpi: int = 300,
                     lineas_h=(), ancho_cm: float = 24.0,
-                    alto_cm: float = 12.0) -> str:
+                    alto_cm: float = 12.0, etiqueta_y_der: str = "") -> str:
     """Re-dibuja `curvas` con matplotlib y guarda el archivo. Devuelve la ruta.
 
     `curvas` es una lista de diccionarios:
         {"nombre": str, "x": secuencia, "y": secuencia,
-         "color": str | None, "estilo": "-" | "--", "ancho": float}
-    Si `color` viene vacío se toma del ciclo de la paleta.
+         "color": str | None, "estilo": "-" | "--", "ancho": float,
+         "eje": "izq" | "der", "marcador": bool}
+    Si `color` viene vacío se toma del ciclo de la paleta. Con `eje` en "der"
+    la curva va a un segundo eje a la derecha, rotulado con `etiqueta_y_der`.
+    Con `marcador` se dibujan puntos sueltos en vez de una línea.
 
     `lineas_h` son líneas horizontales de referencia, como el umbral 0.85 del
     EPS: una secuencia de `(y, etiqueta)`.
@@ -249,11 +395,21 @@ def exportar_figura(curvas, ruta: str, *, nombre_paleta: str = "Claro",
     fig.patch.set_facecolor(p["fondo"])
     ax.set_facecolor(p["fondo"])
 
+    ax_der = ax.twinx() if any(c.get("eje") == "der" for c in curvas) else None
+
     ciclo = p["series"]
     for i, c in enumerate(curvas):
-        ax.plot(
+        destino = ax_der if c.get("eje") == "der" else ax
+        color = c.get("color") or ciclo[i % len(ciclo)]
+        if c.get("marcador"):
+            destino.plot(c["x"], c["y"], linestyle="none", marker="o",
+                         markersize=7, markerfacecolor=color,
+                         markeredgecolor=p["fondo"],
+                         label=c.get("nombre") or None)
+            continue
+        destino.plot(
             c["x"], c["y"],
-            color=c.get("color") or ciclo[i % len(ciclo)],
+            color=color,
             linestyle=c.get("estilo", "-"),
             linewidth=c.get("ancho", 1.6),
             label=c.get("nombre") or None,
@@ -280,12 +436,35 @@ def exportar_figura(curvas, ruta: str, *, nombre_paleta: str = "Claro",
     # figura cuando se lleva a un documento. Los ejes ya dan la referencia.
     ax.grid(False)
 
-    if any(c.get("nombre") for c in curvas):
-        leg = ax.legend(frameon=True, fontsize=9)
+    if ax_der is not None:
+        ax_der.set_ylabel(etiqueta_y_der, color=p["texto"])
+        ax_der.tick_params(colors=p["texto"], which="both")
+        for lado in ax_der.spines.values():
+            lado.set_color(p["rejilla"])
+
+    # Con dos ejes, cada leyenda va a su lado, y las dos en el eje de arriba
+    # para que ninguna curva les pase por encima.
+    def _leyenda(eje, **opciones):
+        asas, rotulos = eje.get_legend_handles_labels()
+        if not asas:
+            return None
+        leg = (ax_der or ax).legend(asas, rotulos, frameon=True, fontsize=9,
+                                    **opciones)
         leg.get_frame().set_facecolor(p["fondo"])
         leg.get_frame().set_edgecolor(p["rejilla"])
         for t in leg.get_texts():
             t.set_color(p["texto"])
+        return leg
+
+    if ax_der is None:
+        _leyenda(ax)
+    else:
+        leg_izq = _leyenda(ax, loc="upper left")
+        leg_der = _leyenda(ax_der, loc="upper right")
+        # Una segunda llamada a legend() reemplaza a la primera si esta no
+        # queda agregada como un elemento más del eje.
+        if leg_izq is not None and leg_der is not None:
+            ax_der.add_artist(leg_izq)
 
     fig.tight_layout()
     # facecolor explícito: sin esto matplotlib guarda con fondo blanco aunque
@@ -450,6 +629,7 @@ def exportar_grafico_con_dialogo(parent, widget_grafico, *,
             titulo=textos["titulo"],
             etiqueta_x=textos["etiqueta_x"] or "Año",
             etiqueta_y=textos["etiqueta_y"],
+            etiqueta_y_der=textos["etiqueta_y_der"],
             dpi=spin_dpi.value(),
             lineas_h=lineas_h,
             ancho_cm=spin_ancho.value(),
