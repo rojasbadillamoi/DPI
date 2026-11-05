@@ -124,6 +124,27 @@ def _escribir_excel(df, ruta: str):
         "adicionales.")
 
 
+def _leer_imagen(ruta: str, flags: int = cv2.IMREAD_COLOR):
+    """Lee una imagen con OpenCV aunque la ruta tenga tildes o eñes.
+
+    En Windows, cv2.imread abre el archivo con la API de caracteres
+    estrechos: con una ruta fuera del ASCII —la carpeta «Imágenes», un
+    usuario con tilde, «OneDrive - Universidad…»— no lo encuentra y devuelve
+    None sin decir por qué, y DPI informaba que no podía abrir la imagen.
+    Leer los bytes con numpy y decodificarlos en memoria no pasa por esa API.
+    La imagen que resulta es la misma que la de imread, orientación EXIF
+    incluida. Devuelve None, igual que imread, si el archivo no existe o no
+    es una imagen que OpenCV reconozca.
+    """
+    try:
+        datos = np.fromfile(ruta, dtype=np.uint8)
+    except OSError:
+        return None
+    if datos.size == 0:
+        return None
+    return cv2.imdecode(datos, flags)
+
+
 def _asegurar_extension(ruta: str, filtro: str) -> str:
     """Garantiza que la ruta tenga una extensión coherente con el filtro
     elegido en el diálogo de guardado.
@@ -5130,7 +5151,7 @@ class PestanaImagen(QWidget):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         QApplication.processEvents()
         try:
-            img_cv = cv2.imread(ruta)
+            img_cv = _leer_imagen(ruta)
         except Exception as exc:
             QApplication.restoreOverrideCursor()
             self.label_estado.setText(f"⚠ Error al leer la imagen: {exc}")
@@ -5138,7 +5159,15 @@ class PestanaImagen(QWidget):
  
         if img_cv is None:
             QApplication.restoreOverrideCursor()
-            self.label_estado.setText("⚠ Error: no se pudo abrir la imagen.")
+            # Decir cuál de las dos cosas pasó: sin esto, un archivo movido y
+            # uno dañado daban el mismo aviso y no había por dónde empezar.
+            if not os.path.isfile(ruta):
+                self.label_estado.setText(
+                    f"⚠ No se encontró el archivo: {ruta}")
+            else:
+                self.label_estado.setText(
+                    f"⚠ No se pudo abrir {os.path.basename(ruta)}: el formato "
+                    "no se reconoce o el archivo está dañado.")
             return
  
         h, w = img_cv.shape[:2]
@@ -5511,7 +5540,7 @@ class PestanaImagen(QWidget):
         """Activa/desactiva el modo auto-detección desde el botón."""
         if self.btn_autodetect.isChecked():
             # Cargar imagen BGR si aún no está cacheada
-            img_bgr = cv2.imread(self.ruta_imagen_actual, cv2.IMREAD_COLOR)
+            img_bgr = _leer_imagen(self.ruta_imagen_actual)
             if img_bgr is None:
                 QMessageBox.critical(self, "Error",
                                      "No se pudo leer la imagen para la detección.")
@@ -7804,7 +7833,7 @@ class PestanaImagen(QWidget):
             import cv2 as _cv2
             if img_bgr is None:
                 # Fallback: leer del disco (solo si no está cacheada)
-                img_bgr = _cv2.imread(ruta_disco, _cv2.IMREAD_COLOR)
+                img_bgr = _leer_imagen(ruta_disco)
                 if img_bgr is None:
                     raise RuntimeError(
                         "No se pudo leer la imagen desde el disco para detectar EW/LW.")
@@ -8222,7 +8251,7 @@ class PestanaImagen(QWidget):
         # Usar imagen cacheada si está disponible — evita re-leer del disco
         img_bgr = self._img_bgr_original
         if img_bgr is None:
-            img_bgr = cv2.imread(ruta, cv2.IMREAD_COLOR)
+            img_bgr = _leer_imagen(ruta)
             if img_bgr is None:
                 QMessageBox.critical(self, "Error",
                     "No se pudo leer la imagen para extraer la intensidad.")
@@ -8322,7 +8351,7 @@ class PestanaImagen(QWidget):
         ruta = getattr(self, "ruta_imagen_actual", None)
         if not ruta:
             return
-        img_bgr = cv2.imread(ruta, cv2.IMREAD_COLOR)
+        img_bgr = _leer_imagen(ruta)
         if img_bgr is None:
             return
 

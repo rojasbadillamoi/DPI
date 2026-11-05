@@ -514,6 +514,7 @@ ratón zoom · botón central pan
 | El pith offset no aparece en el `.rwl` | Es a propósito — va al Excel aparte |
 | Las anomalías no reaparecen al reimportar | El archivo `.anom.json` quedó en otra carpeta: viaja junto al `.rwl` |
 | Una serie aparece dos veces en COFECHA | Código duplicado dentro del archivo; únelo con la opción de renombrar |
+| «No se pudo abrir la imagen» en Windows, con la versión 2.4.1 o anterior | La ruta tiene tildes o eñes (por ejemplo, la carpeta `Imágenes` u `OneDrive - Universidad…`). Mueve la imagen a una carpeta sin esos caracteres, como `C:\DPI\muestras`, o actualiza a la 2.5.0, que ya las abre |
 
 ---
 

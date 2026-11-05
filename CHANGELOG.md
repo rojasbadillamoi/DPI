@@ -204,6 +204,24 @@ anotaba, pero no se aplicaba a los rótulos que ya estaban en ella. Y en las
 figuras descargadas el 📚 de las cronologías salía como un cuadrado vacío, porque
 matplotlib no tiene ese emoji; ahora se omite.
 
+## 0.13 En Windows no abría imágenes guardadas en carpetas con tildes o eñes **[error]**
+
+Una imagen guardada en una ruta con caracteres fuera del ASCII —la carpeta
+«Imágenes», un usuario con tilde, una carpeta «OneDrive - Universidad…»— no se
+abría, y DPI solo decía «no se pudo abrir la imagen». Lo informó un usuario
+desde Perú: en los equipos de su universidad funcionaba y en su laptop no. La
+causa es que `cv2.imread` abre el archivo en Windows con la API de caracteres
+estrechos, que no encuentra esas rutas, y devuelve `None` sin decir por qué.
+
+Ahora los bytes se leen con numpy y se decodifican en memoria, en los cinco
+lugares donde DPI lee una imagen: al abrirla, en la autodetección, en EW/LW y en
+la intensidad de los canales. La imagen que resulta es la misma: en 55 archivos
+reales JPG, PNG, TIFF y BMP, y en un JPG con orientación EXIF, coincide píxel
+por píxel con la de `cv2.imread`, así que las mediciones ya guardadas siguen
+cayendo en el mismo lugar. Cuando la imagen igual no se puede abrir, el aviso
+distingue entre un archivo que no existe y uno con un formato que no se reconoce
+o dañado.
+
 ---
 
 # 0. Versión 2.4.1 — el orden del AR agrupado
