@@ -4598,7 +4598,7 @@ class PestanaImagen(QWidget):
         # ══════════════════════════════════════════════════════════════════
         # 🎨 COLORES (dropdown)
         # ══════════════════════════════════════════════════════════════════
-        from PyQt6.QtWidgets import QSlider
+        from PyQt6.QtWidgets import QSlider, QCheckBox
 
         self._btn_imagen = QPushButton("🎨 Colores ▾")
         self._btn_imagen.setStyleSheet(
@@ -4606,7 +4606,7 @@ class PestanaImagen(QWidget):
             "padding:4px 10px; border-radius:4px;}"
             "QPushButton:hover{background-color:#666;}"
         )
-        self._btn_imagen.setToolTip("Visualización por banda y brillo/contraste")
+        self._btn_imagen.setToolTip("Visualización por banda, brillo, contraste y negativo")
         self._btn_imagen.clicked.connect(lambda: self._toggle_popup(self._popup_imagen))
         barra.addWidget(self._btn_imagen)
 
@@ -4671,6 +4671,20 @@ class PestanaImagen(QWidget):
         self._slider_contraste.valueChanged.connect(lambda: self._timer_banda.start())
         self._slider_brillo.mouseDoubleClickEvent = lambda e: self._slider_brillo.setValue(0)
         self._slider_contraste.mouseDoubleClickEvent = lambda e: self._slider_contraste.setValue(100)
+
+        # Negativo: invierte la imagen que se ve, nunca la que se mide. En
+        # algunas maderas el límite del anillo se distingue mejor claro sobre
+        # oscuro, y con el canal azul es la vista habitual de Blue Intensity.
+        self._chk_negativo = QCheckBox("◑ Negativo  (Ctrl+I)")
+        self._chk_negativo.setToolTip(
+            "Invierte los tonos de la imagen en pantalla.\n"
+            "Solo cambia lo que se ve: la autodetección, EW/LW y la\n"
+            "intensidad siguen leyendo la imagen original.")
+        self._chk_negativo.toggled.connect(lambda _: self._aplicar_banda_actual())
+        self._chk_negativo.toggled.connect(lambda _: self._guardar_ajustes_banda())
+        pi_layout.addWidget(self._chk_negativo)
+        QShortcut(QKeySequence("Ctrl+I"), self).activated.connect(
+            self._chk_negativo.toggle)
 
         # ══════════════════════════════════════════════════════════════════
         # Vista dividida
@@ -5376,11 +5390,14 @@ class PestanaImagen(QWidget):
             contraste = self._slider_contraste.value() / 100.0
 
             # ── Construir LUT de 256 entradas (O(256), no O(pixeles)) ──
+            negativo = self._chk_negativo.isChecked()
             lut = np.arange(256, dtype=np.float32)
             lut = contraste * lut + brillo
             lut = np.clip(lut, 0, 255).astype(np.uint8)
+            if negativo:
+                lut = 255 - lut
 
-            sin_ajuste = (brillo == 0 and contraste == 1.0)
+            sin_ajuste = (brillo == 0 and contraste == 1.0 and not negativo)
 
             # ── Extraer canal y aplicar ──
             if banda == "RGB":
@@ -5421,6 +5438,7 @@ class PestanaImagen(QWidget):
             key = f"banda/{especie}/{self._banda_actual}"
             settings.setValue(f"{key}/brillo", self._slider_brillo.value())
             settings.setValue(f"{key}/contraste", self._slider_contraste.value())
+            settings.setValue(f"{key}/negativo", self._chk_negativo.isChecked())
         except Exception:
             pass
 
@@ -5432,12 +5450,16 @@ class PestanaImagen(QWidget):
             key = f"banda/{especie}/{self._banda_actual}"
             brillo = settings.value(f"{key}/brillo", 0, type=int)
             contraste = settings.value(f"{key}/contraste", 100, type=int)
+            negativo = settings.value(f"{key}/negativo", False, type=bool)
             self._slider_brillo.blockSignals(True)
             self._slider_contraste.blockSignals(True)
+            self._chk_negativo.blockSignals(True)
             self._slider_brillo.setValue(brillo)
             self._slider_contraste.setValue(contraste)
+            self._chk_negativo.setChecked(negativo)
             self._slider_brillo.blockSignals(False)
             self._slider_contraste.blockSignals(False)
+            self._chk_negativo.blockSignals(False)
         except Exception:
             pass
 
