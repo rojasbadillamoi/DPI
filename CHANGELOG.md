@@ -68,9 +68,13 @@ y la posición de la médula, medida respecto del contorno real: 0 en el centro,
 anual (a − b)/(a + b) (Braam et al., 1987). Lo corregido queda guardado con la
 imagen, y se exportan la tabla y la imagen con el contorno.
 
-En cuatro rodelas de ciprés escaneadas el borde siguió los lóbulos y dejó
-fuera etiquetas y escala; en rodelas sintéticas queda a menos de 2 píxeles del
-real. La médula NO se detecta sola: se probó con el tensor de estructura y
+El borde se detecta con la distancia al color del fondo y se afina con
+GrabCut, que modela el color de la madera y del fondo. En cuatro rodelas de
+ciprés sobre fondo negro siguió los lóbulos y dejó fuera etiquetas y escala; en
+25 rodelas de Bardas Blancas escaneadas sobre tablero salió bien en unas 17, y
+las que fallan son casi todas cuñas cortadas por el borde de la imagen. Para
+esos casos, «Marcar el borde a mano» lo dibuja con clics. En rodelas sintéticas
+queda a 2 o 3 píxeles del real. La médula NO se detecta sola: se probó con el tensor de estructura y
 falló en las cuatro rodelas reales, por las grietas que nacen en ella y los
 límites del duramen, así que se pide en vez de adivinarla.
 

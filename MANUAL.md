@@ -247,9 +247,12 @@ imagen. Si se cierra el programa, al reabrir la imagen está todo.
 
 `🔧 Herramientas → ⊙ Excentricidad de la rodela` abre la rodela con su
 **borde** (verde) y su **centro** (azul) ya puestos: en un escaneo el borde se
-ve solo. Si no calzan, arrastra los puntos. La **médula** (roja) sale del inicio
-de los radios que hayas guardado; si no hay, activa «Marcar la médula» y haz
-clic sobre ella. La rueda del ratón acerca la imagen.
+ve solo. Si no calzan, arrastra los puntos; si la rodela está sobre un fondo de
+color parecido y el borde no sale, usa «Marcar el borde a mano»: clics
+alrededor del borde, en orden, y vuelves a pulsar el botón para terminar. La
+**médula** (roja) sale del inicio de los radios que hayas guardado; si no hay,
+activa «Marcar la médula» y haz clic sobre ella. La rueda del ratón acerca la
+imagen.
 
 A la derecha aparecen:
 

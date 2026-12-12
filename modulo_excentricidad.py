@@ -276,15 +276,53 @@ def _reducir(img, max_lado):
     return img, f
 
 
-def detectar_contorno(img_bgr: np.ndarray, max_lado: int = 900):
+def _refinar_grabcut(chico: np.ndarray, c0, max_lado: int = 700):
+    """Afina el contorno con GrabCut, que modela el color de la madera y del
+    fondo en vez de solo medir la distancia al color del marco. Ayuda cuando
+    la rodela se escaneó sobre un tablero de madera de color parecido, que la
+    primera pasada incluye o confunde. Devuelve el contorno en coordenadas de
+    `chico`, o None."""
+    import cv2
+    img, g = _reducir(chico, max_lado)
+    h, w = img.shape[:2]
+    mascara = np.full((h, w), cv2.GC_PR_BGD, np.uint8)
+    if c0 is not None:
+        poli = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(poli, [(np.asarray(c0) * g).astype(np.int32)], 1)
+        mascara[poli > 0] = cv2.GC_PR_FGD
+        k = max(3, int(0.1 * min(h, w)))
+        mascara[cv2.erode(poli, np.ones((k, k), np.uint8)) > 0] = cv2.GC_FGD
+    else:
+        mascara[h // 4:3 * h // 4, w // 4:3 * w // 4] = cv2.GC_PR_FGD
+    bgd, fgd = np.zeros((1, 65)), np.zeros((1, 65))
+    try:
+        cv2.grabCut(img, mascara, None, bgd, fgd, 5, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        return None
+    fg = np.where((mascara == cv2.GC_FGD) | (mascara == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    fg = cv2.morphologyEx(cv2.morphologyEx(fg, cv2.MORPH_CLOSE, k, iterations=2),
+                          cv2.MORPH_OPEN, k)
+    cs, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cs:
+        return None
+    return max(cs, key=cv2.contourArea).reshape(-1, 2).astype(float) / g
+
+
+def detectar_contorno(img_bgr: np.ndarray, max_lado: int = 900, refinar: bool = True):
     """Contorno de la rodela, en píxeles de la imagen completa.
 
     El color del fondo se toma del marco de la imagen; lo que se aparta de él
     es madera. Se umbraliza esa distancia de color con Otsu, se cierran las
     grietas, se rellenan los huecos y se queda la mancha más grande, que es la
-    rodela aunque haya etiquetas o reglas alrededor. Devuelve un arreglo N×2,
-    o None si no encuentra algo razonable (menos del 3 % de la imagen o casi
-    toda ella).
+    rodela aunque haya etiquetas o reglas alrededor. Después se afina con
+    GrabCut (ver `_refinar_grabcut`). Devuelve un arreglo N×2, o None si no
+    encuentra algo razonable (menos del 3 % de la imagen o casi toda ella).
+
+    Probado en 25 rodelas de Bardas Blancas escaneadas sobre tablero: sobre un
+    fondo que contrasta el borde sale bien; sobre un tablero de color parecido
+    o con la rodela cortada por el borde de la imagen, a veces no, y para eso
+    está el modo de marcar el borde a mano.
     """
     import cv2
     chico, f = _reducir(img_bgr, max_lado)
@@ -303,13 +341,21 @@ def detectar_contorno(img_bgr: np.ndarray, max_lado: int = 900):
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, nucleo, iterations=2)
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, nucleo)
     contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    if not contornos:
+    c = (max(contornos, key=cv2.contourArea).reshape(-1, 2).astype(float)
+         if contornos else None)
+
+    def _plausible(cc):
+        if cc is None or len(cc) < 3:
+            return False
+        frac = cv2.contourArea(cc.astype(np.float32).reshape(-1, 1, 2)) / float(h * w)
+        return 0.03 <= frac <= 0.97
+    if refinar:
+        c1 = _refinar_grabcut(chico, c if _plausible(c) else None)
+        if _plausible(c1):
+            c = c1
+    if not _plausible(c):
         return None
-    c = max(contornos, key=cv2.contourArea)
-    frac = cv2.contourArea(c) / float(h * w)
-    if frac < 0.03 or frac > 0.97:
-        return None
-    return c.reshape(-1, 2).astype(float) / f
+    return c / f
 
 
 def muestrear_contorno(contorno: np.ndarray, n: int = 48) -> np.ndarray:

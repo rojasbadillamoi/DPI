@@ -127,6 +127,9 @@ class DialogoExcentricidad(QDialog):
         self._medula = None
         self._medula_origen = ""
         self._marcando_medula = False
+        self._marcando_borde = False
+        self._puntos_a_mano: list = []
+        self._marcas_a_mano: list = []
 
         # ── Panel de resultados ───────────────────────────────────────
         self._lbl = QLabel()
@@ -144,6 +147,13 @@ class DialogoExcentricidad(QDialog):
         self._btn_medula.setToolTip("Activa y haz clic sobre la médula en la imagen.\n"
                                     "Después se puede arrastrar para ajustarla.")
         self._btn_medula.toggled.connect(self._alternar_marcar_medula)
+        self._btn_borde_mano = QPushButton("Marcar el borde a mano")
+        self._btn_borde_mano.setCheckable(True)
+        self._btn_borde_mano.setToolTip(
+            "Para cuando la detección no sirve: haz clic alrededor del borde,\n"
+            "en orden, y vuelve a pulsar el botón para terminar (al menos 5\n"
+            "puntos). Después se pueden arrastrar como los detectados.")
+        self._btn_borde_mano.toggled.connect(self._alternar_borde_a_mano)
         btn_radios = QPushButton("Médula de los radios")
         btn_radios.setToolTip("Usa el punto de partida de los radios guardados.")
         btn_radios.setEnabled(bool(self._radios))
@@ -153,9 +163,10 @@ class DialogoExcentricidad(QDialog):
         lay_d = QVBoxLayout(derecha)
         lay_d.addWidget(QLabel(
             "<b>Cómo se usa.</b> El borde verde y el centro azul los pone el "
-            "programa; arrastra los puntos si no calzan. La médula (rojo) sale "
-            "de los radios o se marca con un clic. La rueda acerca la imagen."))
-        for b in (btn_borde, btn_centro, self._btn_medula, btn_radios):
+            "programa; arrastra los puntos si no calzan, o marca el borde a mano "
+            "si la detección no sirve. La médula (rojo) sale de los radios o se "
+            "marca con un clic. La rueda acerca la imagen."))
+        for b in (btn_borde, self._btn_borde_mano, btn_centro, self._btn_medula, btn_radios):
             lay_d.addWidget(b)
         lay_d.addWidget(self._lbl, 1)
 
@@ -290,11 +301,47 @@ class DialogoExcentricidad(QDialog):
             self._poner_medula(m[0] * self._px_mm, m[1] * self._px_mm, origen="radios")
 
     def _alternar_marcar_medula(self, activo):
+        if activo and self._btn_borde_mano.isChecked():
+            self._btn_borde_mano.setChecked(False)
         self._marcando_medula = activo
         self._vista.setCursor(Qt.CursorShape.CrossCursor if activo
                               else Qt.CursorShape.ArrowCursor)
 
+    def _alternar_borde_a_mano(self, activo):
+        if activo:
+            self._btn_medula.setChecked(False)
+            self._marcando_borde = True
+            self._puntos_a_mano = []
+            self._vista.setCursor(Qt.CursorShape.CrossCursor)
+            self._btn_borde_mano.setText("Terminar el borde (0 puntos)")
+            return
+        self._marcando_borde = False
+        self._vista.setCursor(Qt.CursorShape.ArrowCursor)
+        self._btn_borde_mano.setText("Marcar el borde a mano")
+        for m in self._marcas_a_mano:
+            self._escena.removeItem(m)
+        self._marcas_a_mano = []
+        if len(self._puntos_a_mano) >= 5:
+            self._aviso_borde = ""
+            self._poner_borde(np.array(self._puntos_a_mano))
+        elif self._puntos_a_mano:
+            QMessageBox.information(self, "Borde a mano",
+                                    "Hacen falta al menos 5 puntos; se mantiene el borde anterior.")
+        self._puntos_a_mano = []
+
     def _clic_en_imagen(self, xs, ys):
+        if self._marcando_borde:
+            self._puntos_a_mano.append((xs / self._f, ys / self._f))
+            marca = QGraphicsEllipseItem(-3, -3, 6, 6)
+            marca.setPos(xs, ys)
+            marca.setBrush(QBrush(QColor("#2ecc71")))
+            marca.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            marca.setZValue(20)
+            self._escena.addItem(marca)
+            self._marcas_a_mano.append(marca)
+            self._btn_borde_mano.setText(
+                f"Terminar el borde ({len(self._puntos_a_mano)} puntos)")
+            return
         if self._marcando_medula or self._medula is None:
             self._poner_medula(xs / self._f, ys / self._f, origen="mano")
             self._btn_medula.setChecked(False)
