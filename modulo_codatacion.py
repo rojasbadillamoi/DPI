@@ -17,6 +17,7 @@ import pandas as pd
 import pyqtgraph as pg
 import modulo_transformacion as _tr
 import modulo_quiebres as _qb
+import ficha_dendrored as _fd
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QListWidget, QListWidgetItem,
@@ -28,12 +29,13 @@ from PyQt6.QtWidgets import (
     QScrollArea, QRadioButton, QButtonGroup, QFrame,
     QSlider,
     QTabWidget, QPlainTextEdit,
-    QTextBrowser,
+    QTextBrowser, QDateEdit,
 )
 from PyQt6.QtGui import (
     QColor, QFont, QKeySequence, QShortcut, QPainter, QPalette,
+    QDesktopServices,
 )
-from PyQt6.QtCore import Qt, QSettings, QEvent, QTimer
+from PyQt6.QtCore import Qt, QSettings, QEvent, QTimer, QDate, QUrl
 
 from estilos import SECUNDARIO_QSS, color_secundario
 import estilos_graficos as _gr
@@ -12001,6 +12003,19 @@ def _mostrar_dialogo_eps_rbar(parent, meta: dict, nombre_cronologia: str):
     dlg.exec()
 
 
+def _esc_html(texto) -> str:
+    import html as _html
+    return _html.escape(str(texto))
+
+
+def _fecha_legible(iso) -> str:
+    """'2026-12-11' → '11-12-2026'; '—' si no hay fecha."""
+    try:
+        return datetime.date.fromisoformat(str(iso)[:10]).strftime("%d-%m-%Y")
+    except (TypeError, ValueError):
+        return "—"
+
+
 class VentanaCronologia(QWidget):
     """Panel para construir, cargar, exportar y comparar cronologías.
 
@@ -12016,6 +12031,10 @@ class VentanaCronologia(QWidget):
     def __init__(self, panel_codatacion, parent=None):
         super().__init__(parent)
         self._series_cronologia: dict[str, pd.DataFrame] = {}
+        # Fecha de última modificación del archivo de cada serie: de ahí sale
+        # sola la «última revisión» de la cronología.
+        self._fecha_series: dict[str, datetime.date] = {}
+        self._revision_a_mano = False
         self._panel = panel_codatacion
         # Registro inverso: el panel necesita alcanzar las series con que se
         # construyó la cronología, porque sirven de nulo para el localizador
@@ -12138,6 +12157,48 @@ class VentanaCronologia(QWidget):
         barra.addWidget(self._btn_tabla_comparacion)
 
         layout.addLayout(barra)
+
+        # ── Quién cofechó y cuándo se revisó por última vez ──────────────
+        # Son los dos datos que dicen de quién es la decisión sobre qué series
+        # quedan y cómo se corrigieron. Van a los metadatos de la cronología
+        # exportada y a la ficha para DendroRed, donde quien cofechó es el
+        # autor de la cronología.
+        fila_cof = QHBoxLayout()
+        fila_cof.addWidget(QLabel("Cofechada por:"))
+        self.txt_cofechado_por = QLineEdit(QSettings("MoiCedrus", "DPI").value(
+            "cronologia/cofechado_por", "", type=str))
+        self.txt_cofechado_por.setPlaceholderText("Nombre de quien cofechó")
+        self.txt_cofechado_por.setToolTip(
+            "Quien decidió qué series entran a la cronología y cómo se\n"
+            "corrigieron. Queda guardado para la próxima vez.")
+        self.txt_cofechado_por.editingFinished.connect(self._cambio_cofechado)
+        fila_cof.addWidget(self.txt_cofechado_por, 2)
+        fila_cof.addWidget(QLabel("Última revisión:"))
+        self.fecha_revision = QDateEdit(QDate.currentDate())
+        self.fecha_revision.setCalendarPopup(True)
+        self.fecha_revision.setDisplayFormat("dd-MM-yyyy")
+        self.fecha_revision.setMaximumDate(QDate.currentDate())
+        self.fecha_revision.setToolTip(
+            "Fecha de la última revisión del cofechado. Se toma sola del\n"
+            "archivo de series modificado más recientemente; si la cambias\n"
+            "a mano, se respeta tu fecha.")
+        self.fecha_revision.dateChanged.connect(self._cambio_revision)
+        fila_cof.addWidget(self.fecha_revision)
+        self.btn_ficha_dendrored = QPushButton("📤 Ficha para DendroRed")
+        self.btn_ficha_dendrored.setToolTip(
+            "Guarda la ficha de esta cronología en el formato que importa\n"
+            "DendroRed: período, árboles, radios, intercorrelación,\n"
+            "sensibilidad media, Rbar, EPS, autores y última revisión.")
+        self.btn_ficha_dendrored.clicked.connect(self._exportar_ficha_dendrored)
+        self.btn_ficha_dendrored.setEnabled(False)
+        fila_cof.addWidget(self.btn_ficha_dendrored)
+        self.btn_abrir_dendrored = QPushButton("🌐 Subir a DendroRed")
+        self.btn_abrir_dendrored.setToolTip(
+            "Abre la pestaña «Importar» de DendroRed en el navegador. Ahí\n"
+            "inicias sesión y cargas la ficha guardada con el botón de al lado.")
+        self.btn_abrir_dendrored.clicked.connect(self._abrir_dendrored)
+        fila_cof.addWidget(self.btn_abrir_dendrored)
+        layout.addLayout(fila_cof)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         layout.addWidget(splitter, 1)
@@ -12492,6 +12553,11 @@ class VentanaCronologia(QWidget):
             if resp != QMessageBox.StandardButton.Yes:
                 return
         self._series_cronologia.clear()
+        self._fecha_series.clear()
+        self._revision_a_mano = False
+        self.fecha_revision.blockSignals(True)
+        self.fecha_revision.setDate(QDate.currentDate())
+        self.fecha_revision.blockSignals(False)
         self.cronologia_df = None
         self.cronologia_meta = {}
         self.eps_movil = None
@@ -12555,6 +12621,7 @@ class VentanaCronologia(QWidget):
         # EPS/Rbar solo si hay datos móviles calculados
         tiene_eps_movil = bool((self.cronologia_meta or {}).get("EPS_movil"))
         self.btn_eps_rbar.setEnabled(hay_crono and tiene_eps_movil)
+        self.btn_ficha_dendrored.setEnabled(hay_crono)
         if hay_crono:
             meta = self.cronologia_meta
             self.lbl_estado.setText(
@@ -12565,6 +12632,180 @@ class VentanaCronologia(QWidget):
             )
         else:
             self.lbl_estado.setText("Sin cronología cargada.")
+
+    # ------------------------------------------------------------------
+    # Quién cofechó, última revisión y ficha para DendroRed
+    # ------------------------------------------------------------------
+    def _actualizar_revision_automatica(self, nombres=None):
+        """Pone como última revisión la fecha del archivo de series modificado
+        más recientemente, salvo que el usuario haya puesto una a mano."""
+        if self._revision_a_mano:
+            return
+        nombres = list(nombres) if nombres else list(self._series_cronologia)
+        fechas = [self._fecha_series[n] for n in nombres if n in self._fecha_series]
+        if not fechas:
+            return
+        f = max(fechas)
+        self.fecha_revision.blockSignals(True)
+        self.fecha_revision.setDate(QDate(f.year, f.month, f.day))
+        self.fecha_revision.blockSignals(False)
+
+    def _sellar_meta(self):
+        """Copia quién cofechó y la última revisión a los metadatos, que es
+        lo que viaja con la cronología exportada."""
+        if not self.cronologia_meta:
+            return
+        self.cronologia_meta["cofechado_por"] = self.txt_cofechado_por.text().strip()
+        self.cronologia_meta["ultima_revision"] = (
+            self.fecha_revision.date().toString("yyyy-MM-dd"))
+
+    def _cambio_cofechado(self):
+        QSettings("MoiCedrus", "DPI").setValue(
+            "cronologia/cofechado_por", self.txt_cofechado_por.text().strip())
+        if self.cronologia_meta:
+            self._sellar_meta()
+            self._actualizar_info()
+
+    def _cambio_revision(self, *_):
+        self._revision_a_mano = True
+        if self.cronologia_meta:
+            self._sellar_meta()
+            self._actualizar_info()
+
+    def _abrir_dendrored(self):
+        QDesktopServices.openUrl(QUrl(_fd.URL_IMPORTAR))
+
+    def _exportar_ficha_dendrored(self):
+        """Pide lo que solo sabe el usuario y guarda la ficha en el CSV que
+        importa DendroRed. Lo demás sale de la cronología."""
+        if self.cronologia_df is None or self.cronologia_df.empty:
+            QMessageBox.warning(self, "Atención", "Primero genera o carga una cronología.")
+            return
+        self._sellar_meta()
+        meta = self.cronologia_meta
+        usadas = [n for n in (meta.get("series_usadas") or [])
+                  if n in self._series_cronologia]
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            inter, sens = _fd.estadisticos_cofecha(
+                {n: self._series_cronologia[n]["Ancho_mm"] for n in usadas})
+        except Exception:
+            inter, sens = float("nan"), float("nan")
+        finally:
+            QApplication.restoreOverrideCursor()
+        base = _fd.armar_ficha(meta, self.cronologia_df,
+                               eps_movil=meta.get("EPS_movil"),
+                               intercorrelacion=inter, sensibilidad=sens)
+
+        ajustes = QSettings("MoiCedrus", "DPI")
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Ficha para DendroRed")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(
+            "Lo que DendroRed necesita saber de esta cronología. Los\n"
+            "estadísticos ya están calculados; completa el resto."))
+        form = QFormLayout()
+
+        def _campo(clave, rotulo, recordar=True, valor=""):
+            w = QLineEdit(valor or (ajustes.value(f"dendrored/{clave}", "", type=str)
+                                    if recordar else ""))
+            form.addRow(rotulo, w)
+            return w
+
+        w_codigo = _campo("codigo", "Código del sitio *", recordar=False)
+        w_codigo.setPlaceholderText("Si ya está en DendroRed, el mismo código")
+        w_nombre = _campo("nombre", "Nombre del sitio", recordar=False)
+        w_lat = _campo("latitud", "Latitud (sitio nuevo)", recordar=False)
+        w_lon = _campo("longitud", "Longitud (sitio nuevo)", recordar=False)
+        for _w in (w_lat, w_lon):
+            _w.setPlaceholderText("Solo si el sitio aún no está en DendroRed")
+            _w.setToolTip("Grados decimales (-39.6012) o grados, minutos y\n"
+                          "segundos. Para un sitio ya registrado se dejan vacías.")
+        w_especie = _campo("especie", "Especie (nombre científico) *")
+        w_param = QComboBox(); w_param.addItems(_fd.PARAMETROS)
+        form.addRow("Parámetro", w_param)
+        w_muestreo = _campo("anio_muestreo", "Año de muestreo", recordar=False)
+        w_lab = _campo("laboratorio_crono", "Laboratorio de la cronología")
+        w_resp = _campo("responsable", "Responsable")
+        w_resp.setToolTip("Quien responde por la cronología. No siempre es quien la cofechó.")
+        w_aut = _campo("autores", "Autores (cofecharon) *", recordar=False,
+                       valor=meta.get("cofechado_por", ""))
+        w_aut.setToolTip("Quienes cofecharon, separados por punto y coma, en orden de aporte.")
+        w_disp = QComboBox(); w_disp.addItems(_fd.DISPONIBILIDAD)
+        _i = w_disp.findText(ajustes.value("dendrored/disponibilidad", "a pedido", type=str))
+        w_disp.setCurrentIndex(max(_i, 0))
+        form.addRow("Serie de tiempo", w_disp)
+        w_notas = _campo("notas", "Notas", recordar=False)
+        lay.addLayout(form)
+
+        def _f(clave):
+            return base.get(clave) or "—"
+        resumen = QLabel(
+            f"<b>Calculado por DPI</b><br>"
+            f"Período {_f('anio_inicio')}–{_f('anio_fin')} · EPS ≥ 0,85 desde {_f('anio_eps_085')}<br>"
+            f"{_f('n_arboles')} árboles, {_f('n_radios')} radios · "
+            f"intercorrelación {_f('intercorrelacion')} · sensibilidad media {_f('sensibilidad_media')}<br>"
+            f"Rbar {_f('rbar')} · EPS {_f('eps')} · {_f('estandarizacion')}<br>"
+            f"Última revisión del cofechado: {_fecha_legible(base.get('ultima_revision'))}")
+        resumen.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(resumen)
+        botones = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
+                                   QDialogButtonBox.StandardButton.Cancel)
+        botones.accepted.connect(dlg.accept)
+        botones.rejected.connect(dlg.reject)
+        lay.addWidget(botones)
+
+        while True:
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            faltan = [r for w, r in ((w_codigo, "el código del sitio"),
+                                     (w_especie, "la especie"),
+                                     (w_aut, "quién cofechó"))
+                      if not w.text().strip()]
+            muestreo = w_muestreo.text().strip()
+            if muestreo and not (muestreo.isdigit() and 1900 <= int(muestreo) <= 2100):
+                faltan.append("un año de muestreo válido")
+            if not faltan:
+                break
+            QMessageBox.warning(dlg, "Falta información",
+                                "Para importar la ficha hace falta " + ", ".join(faltan) + ".")
+
+        datos = {"codigo": w_codigo.text(), "nombre": w_nombre.text(),
+                 "latitud": w_lat.text(), "longitud": w_lon.text(),
+                 "especie": w_especie.text(), "parametro": w_param.currentText(),
+                 "anio_muestreo": muestreo, "laboratorio_crono": w_lab.text(),
+                 "responsable": w_resp.text(), "autores": w_aut.text(),
+                 "disponibilidad": w_disp.currentText(), "notas": w_notas.text()}
+        for clave in ("especie", "laboratorio_crono", "responsable", "disponibilidad"):
+            ajustes.setValue(f"dendrored/{clave}", datos[clave].strip())
+        fila = _fd.armar_ficha(meta, self.cronologia_df,
+                               eps_movil=meta.get("EPS_movil"),
+                               intercorrelacion=inter, sensibilidad=sens,
+                               datos=datos)
+
+        nombre = meta.get("nombre") or "cronologia"
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Guardar ficha para DendroRed",
+            os.path.join(_ultima_carpeta(), f"{nombre}_DendroRed.csv"),
+            "CSV (*.csv)", options=QFileDialog.Option.DontUseNativeDialog)
+        if not ruta:
+            return
+        if not ruta.lower().endswith(".csv"):
+            ruta += ".csv"
+        _ultima_carpeta(ruta)
+        try:
+            _fd.escribir_ficha(fila, ruta)
+        except Exception as exc:
+            QMessageBox.critical(self, "Error", f"No se pudo guardar la ficha:\n{exc}")
+            return
+        resp = QMessageBox.question(
+            self, "Ficha guardada",
+            f"Ficha guardada en:\n{ruta}\n\n"
+            "Para subirla, en DendroRed entra a «Importar», inicia sesión y\n"
+            "elige este archivo. ¿Abrir DendroRed ahora?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if resp == QMessageBox.StandardButton.Yes:
+            self._abrir_dendrored()
 
     def _mostrar_eps_rbar(self):
         """Muestra el diálogo EPS/Rbar de la cronología actual del diálogo.
@@ -12582,38 +12823,45 @@ class VentanaCronologia(QWidget):
         if rutas:
             _ultima_carpeta(rutas[0])
         for ruta in rutas:
+            antes = set(self._series_cronologia)
             try:
-                with open(ruta, 'r', encoding='utf-8', errors='replace') as f:
-                    primeras = f.read(500)
-                if "=N" in primeras and "=I" in primeras:
-                    series_ext = leer_formato_compacto(ruta)
-                    for sid, df in series_ext.items():
-                        if sid not in self._series_cronologia:
-                            self._series_cronologia[sid] = df.copy()
-                    continue
-                ext = os.path.splitext(ruta)[1].lower()
-                if ext == ".wid":
-                    df, sid = leer_wid(ruta)
-                    if sid not in self._series_cronologia:
-                        self._series_cronologia[sid] = df.copy()
-                elif ext in (".csv", ".tsv") or _es_planilla(ext):
-                    df, sid = leer_tabular(ruta)
-                    if sid not in self._series_cronologia:
-                        self._series_cronologia[sid] = df.copy()
-                else:
-                    try:
-                        series_ext = leer_tucson_multi(ruta)
-                        for sid, df in series_ext.items():
-                            if sid not in self._series_cronologia:
-                                self._series_cronologia[sid] = df.copy()
-                    except Exception:
-                        df, sid = leer_tabular(ruta)
-                        if sid not in self._series_cronologia:
-                            self._series_cronologia[sid] = df.copy()
+                self._cargar_un_archivo_de_series(ruta)
             except Exception as exc:
                 QMessageBox.warning(self, "Error", f"No se pudo cargar:\n{exc}")
+            fecha = _fd.fecha_de_archivo(ruta)
+            for sid in set(self._series_cronologia) - antes:
+                if fecha is not None:
+                    self._fecha_series[sid] = fecha
+        self._actualizar_revision_automatica()
         # Marcar automáticamente todas las series tras cargarlas.
         self.refresh_series(marcar_todas=True)
+
+    def _cargar_un_archivo_de_series(self, ruta: str):
+        """Agrega a la ventana las series de un archivo (las que no estén)."""
+        def _agregar(sid, df):
+            if sid not in self._series_cronologia:
+                self._series_cronologia[sid] = df.copy()
+
+        with open(ruta, 'r', encoding='utf-8', errors='replace') as f:
+            primeras = f.read(500)
+        if "=N" in primeras and "=I" in primeras:
+            for sid, df in leer_formato_compacto(ruta).items():
+                _agregar(sid, df)
+            return
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext == ".wid":
+            df, sid = leer_wid(ruta)
+            _agregar(sid, df)
+        elif ext in (".csv", ".tsv") or _es_planilla(ext):
+            df, sid = leer_tabular(ruta)
+            _agregar(sid, df)
+        else:
+            try:
+                for sid, df in leer_tucson_multi(ruta).items():
+                    _agregar(sid, df)
+            except Exception:
+                df, sid = leer_tabular(ruta)
+                _agregar(sid, df)
 
     def generar_cronologia(self):
         nombres = self._series_marcadas()
@@ -12815,6 +13063,8 @@ class VentanaCronologia(QWidget):
         progreso.setValue(100)
         progreso.close()
 
+        self._actualizar_revision_automatica(nombres)
+        self._sellar_meta()
         self._pintar_cronologia()
         self._actualizar_info()
         self._sincronizar_estado_botones()
@@ -12839,6 +13089,16 @@ class VentanaCronologia(QWidget):
         self.cronologia_df = df
         self.cronologia_meta = meta
         self.input_nombre.setText(meta.get("nombre", "Cronología"))
+        # Una cronología exportada por DPI trae quién la cofechó y cuándo se
+        # revisó: se respetan en vez de recalcularlos.
+        if meta.get("cofechado_por"):
+            self.txt_cofechado_por.setText(str(meta["cofechado_por"]))
+        _rev = QDate.fromString(str(meta.get("ultima_revision") or ""), "yyyy-MM-dd")
+        if _rev.isValid():
+            self.fecha_revision.blockSignals(True)
+            self.fecha_revision.setDate(_rev)
+            self.fecha_revision.blockSignals(False)
+            self._revision_a_mano = True
         self._pintar_cronologia()
         self._actualizar_info()
         self._sincronizar_estado_botones()
@@ -12847,6 +13107,7 @@ class VentanaCronologia(QWidget):
         if self.cronologia_df is None or self.cronologia_df.empty:
             QMessageBox.warning(self, "Atención", "No hay cronología para exportar.")
             return
+        self._sellar_meta()
         nombre = self.cronologia_meta.get("nombre", "cronologia")
         ruta_default = os.path.join(_ultima_carpeta(), nombre)
         ruta, fmt = QFileDialog.getSaveFileName(
@@ -13345,6 +13606,8 @@ class VentanaCronologia(QWidget):
         Tipo: {meta.get('tipo_cronologia', 'raw')} &nbsp;|&nbsp;
         Método: {meta.get('metodo_estandarizacion', 'raw')} &nbsp;|&nbsp;
         Agregación: {meta.get('agregacion', 'mean')}<br>
+        Cofechada por: <b>{_esc_html(meta.get('cofechado_por') or '—')}</b> &nbsp;|&nbsp;
+        Última revisión: <b>{_fecha_legible(meta.get('ultima_revision'))}</b><br>
         {_html_curvas_negativas(meta)}
         <br>
         <b>Cobertura</b><br>
