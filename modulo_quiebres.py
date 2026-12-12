@@ -358,15 +358,17 @@ def evaluar_con_nulo(serie_std: pd.Series, crono_std: pd.Series,
     return q
 
 
-# Criterios para ordenar los años de la zona compatible. «ancho» es el que se
-# validó en el artículo de la 2.5.0 y sigue siendo el de omisión.
+# Criterios para ordenar los años de la zona compatible. «probabilidad» es el
+# de omisión desde la 2.6.0: con las seis cronologías de validación deja el
+# año verdadero entre los cinco primeros más veces que los otros cuando el
+# error está en el tipo de año donde ocurre. «ancho» es el de la 2.5.0.
 ORDENES_CANDIDATAS = {
     "ancho": "por ancho en la cronología",
     "correlacion": "por la correlación que deja la corrección",
     "probabilidad": "por probabilidad (correlación y ancho)",
     "anio": "por año, de la corteza hacia la médula",
 }
-ORDEN_CANDIDATAS_DEFECTO = "ancho"
+ORDEN_CANDIDATAS_DEFECTO = "probabilidad"
 # Cuánto pesa el ancho frente a la correlación en el orden por probabilidad,
 # según el tipo de error. Ajustados con las seis cronologías del artículo,
 # dejando cada vez una fuera (Validacion/orden_candidatas_*.py). El falso pesa
@@ -467,8 +469,8 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                    en la cronología, afinidad y probabilidad
       texto        frase lista para mostrar en la interfaz
 
-    `orden` elige el criterio (ver ORDENES_CANDIDATAS). El de omisión, por
-    ancho, es el que se validó en la 2.5.0; `peso_ancho` solo cuenta para
+    `orden` elige el criterio (ver ORDENES_CANDIDATAS); el de omisión es
+    «probabilidad», y «ancho» reproduce la 2.5.0. `peso_ancho` solo cuenta para
     «probabilidad», y si no se da se usa el del tipo de error.
     """
     # El veredicto NO puede apoyarse en la significancia nominal de los
@@ -496,6 +498,7 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     q["zona"] = None
     q["candidatos"] = []
     q["candidatos_detalle"] = []
+    q["veredicto"] = "sin_datos"
     q["orden"] = orden if orden in ORDENES_CANDIDATAS else ORDEN_CANDIDATAS_DEFECTO
     q["texto"] = "No hay información suficiente para evaluar el fechado."
     if q.get("anio") is None or not q.get("perfil"):
@@ -674,9 +677,14 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     if len(q["tramos"]) > 1:
         t = q["tramos"][0]
         txt_c, niv_izq = _calificar(t["r"], t["n"])
+        # «sube» solo si de verdad sube: con series bien fechadas la mejor
+        # partición puede dejar este tramo PEOR que sin corregir, y el texto
+        # decía igual que subía.
+        verbo = ("sube a" if np.isfinite(t["r"]) and np.isfinite(t["r_sin_corregir"])
+                 and t["r"] > t["r_sin_corregir"] else "baja a")
         partes.append(
             f"De {t['inicio']} a {t['fin']}: r = {t['r_sin_corregir']:.2f} "
-            f"sin corregir, sube a {txt_c} al correr el tramo "
+            f"sin corregir, {verbo} {txt_c} al correr el tramo "
             f"{abs(t['desfase'])} año(s).")
 
     q["nivel_der"] = niv_der
@@ -708,6 +716,33 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                 f"Los dos tramos son significativos, el más débil al "
                 f"{q['nivel']} %.")
 
+    # ── Veredicto ──────────────────────────────────────────────────────
+    # La búsqueda siempre encuentra ALGUNA partición, también en una serie
+    # bien fechada, y el informe la presentaba como un error a corregir
+    # («hay que INSERTAR 10 anillos») aunque el mismo texto acabara de decir
+    # que la mejora no superaba el umbral, o aunque la corrección dejara el
+    # tramo con MENOS correlación. Ahora el texto depende de un veredicto:
+    #   sin_quiebre  corregir no mejora: la ganancia no es positiva o el tramo
+    #                que habría que mover empeora.
+    #   compatible   mejora, pero no más que lo que la misma búsqueda gana en
+    #                las series ya fechadas del sitio: no hay evidencia de error.
+    #   quiebre      supera ese umbral.
+    #   sin_nulo     no hay colección con qué comparar: el resultado es
+    #                indicativo y el texto lo advierte.
+    # Solo cambia lo que se dice. La zona y las candidatas son las mismas, así
+    # que lo validado no se mueve.
+    _tramo_mov = q["tramos"][0] if len(q["tramos"]) > 1 else None
+    _mejora_tramo = bool(_tramo_mov is not None and np.isfinite(_tramo_mov["r"])
+                         and np.isfinite(_tramo_mov["r_sin_corregir"])
+                         and _tramo_mov["r"] > _tramo_mov["r_sin_corregir"])
+    _gana = bool(np.isfinite(q.get("ganancia", np.nan)) and q["ganancia"] > 0)
+    if not (_gana and _mejora_tramo):
+        q["veredicto"] = "sin_quiebre"
+    elif q.get("nulo") == "coleccion" and np.isfinite(q.get("umbral_nulo", np.nan)):
+        q["veredicto"] = "quiebre" if q.get("confiable") else "compatible"
+    else:
+        q["veredicto"] = "sin_nulo"
+
     # Advertencia permanente sobre el nivel nominal.
     #
     # Los porcentajes de arriba son los de una correlación calculada UNA vez.
@@ -722,6 +757,36 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     # correcta, y el nulo igual la rechazaba. Un nulo bien puesto tendría que
     # conservar la correlación de base y variar solo el quiebre; queda
     # pendiente construirlo.
+    if q["veredicto"] == "sin_quiebre":
+        if not _gana:
+            partes.append(
+                f"Corregir no mejora la serie: la mejor partición la deja con "
+                f"r = {q['r']:.2f}, y sin corregir tiene {q['r_sin_quiebre']:.2f}.")
+        else:
+            partes.append(
+                "Corregir no mejora la serie: el tramo que habría que mover "
+                "queda con menos correlación que sin moverlo.")
+        partes.append("No hay un quiebre de fechado que corregir.")
+        q["accion"] = None
+        q["rango_error"] = (int(a0), int(a1))
+        q["texto"] = " ".join(partes)
+        return q
+    if q["veredicto"] == "compatible":
+        partes.append(
+            f"La mejor corrección ganaría {q['ganancia']:.2f} en la correlación "
+            f"de la serie, pero las otras {q.get('n_nulo_series', 0)} series ya "
+            f"fechadas del sitio ganan hasta {q['umbral_nulo']:.2f} con la misma "
+            f"búsqueda: la serie es compatible con estar bien fechada, y no "
+            f"conviene corregirla sin otra evidencia, como el skeleton o la "
+            f"madera. Si igual quieres revisarla, la mejor partición pone el "
+            f"posible error entre {a0} y {a1}"
+            + (f" (años para mirar primero, {criterio_txt}: {anios_txt})."
+               if anios_txt else "."))
+        q["accion"] = None
+        q["rango_error"] = (int(a0), int(a1))
+        q["texto"] = " ".join(partes)
+        return q
+
     if q.get("cofecha") is not False:
         if q.get("nulo") == "coleccion" and np.isfinite(q.get("umbral_nulo", np.nan)):
             if q.get("confiable"):

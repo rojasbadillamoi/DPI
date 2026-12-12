@@ -3569,6 +3569,7 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
     ref_years_g = ref_vals_g = None
     _r_base_g = float("nan")
     _hay_quiebre_confiable = False
+    _sin_evidencia = False
     _informe_zona = None
     if tr_ref is not None and tr_prob is not None:
         try:
@@ -3717,7 +3718,25 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
             # Ahora, cuando hay informe, el recuadro se reescribe con SUS
             # números. El diagnóstico por ventanas sigue sirviendo para decidir
             # el anclaje y para ordenar, que es donde aporta.
-            if informe and informe.get("delta") and isinstance(diagnostico, dict):
+            _veredicto = (informe or {}).get("veredicto")
+            if (_veredicto in ("sin_quiebre", "compatible")
+                    and isinstance(diagnostico, dict)):
+                # El informe dice que no hay evidencia de error: el recuadro
+                # no puede ordenar «Hay que INSERTAR». Antes lo hacía igual.
+                if _veredicto == "sin_quiebre":
+                    _msg = ("Ninguna corrección mejora la correlación de la "
+                            "serie con la referencia.")
+                else:
+                    _msg = (f"La mejor corrección gana "
+                            f"{informe.get('ganancia', float('nan')):.2f} en la "
+                            f"correlación, dentro de lo que ganan con la misma "
+                            f"búsqueda las series ya fechadas del sitio (hasta "
+                            f"{informe.get('umbral_nulo', float('nan')):.2f}). "
+                            f"No conviene corregir sin otra evidencia.")
+                diagnostico["diagnostico"] = "bien_fechada"
+                diagnostico["mensaje"] = _msg
+                diagnostico["delta_sugerido"] = 0
+            elif informe and informe.get("delta") and isinstance(diagnostico, dict):
                 _d = int(informe["delta"])
                 _n = abs(_d)
                 _acc = ("INSERTAR" if _d > 0 else "ELIMINAR")
@@ -3737,10 +3756,15 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 if _rg:
                     _txt += f" <b>entre {_rg[0]} y {_rg[1]}</b>"
                 if _cands:
-                    _txt += ("<br><b>Años más probables</b> ("
-                             + ("estrechos" if _d > 0 else "anchos")
-                             + " en la cronología, revísalos primero): "
-                             + ", ".join(_cands))
+                    _orden = informe.get("orden", _qb.ORDEN_CANDIDATAS_DEFECTO)
+                    _crit = (("estrechos" if _d > 0 else "anchos")
+                             + " en la cronología" if _orden == "ancho"
+                             else _qb.ORDENES_CANDIDATAS[_orden])
+                    _txt += ("<br><b>Años para revisar primero</b> ("
+                             + _crit + "): " + ", ".join(_cands))
+                if _veredicto == "sin_nulo":
+                    _txt += ("<br>Sin otras series fechadas con qué comparar, "
+                             "el resultado es indicativo.")
                 _txt += (". Se ancla en "
                          + ("corteza" if diagnostico.get("anclaje_sugerido",
                                                          "corteza") == "corteza"
@@ -3754,7 +3778,8 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
             # la corrección ya aplicada, para que el usuario pueda probarlos
             # sin adivinar. Van en el orden que eligió el usuario; el
             # informe ya los entrega así.
-            if informe and informe.get("candidatos") and informe.get("delta"):
+            if (informe and informe.get("candidatos") and informe.get("delta")
+                    and _veredicto != "sin_quiebre"):
                 _n_cand = len(informe["candidatos"])
                 for _det, (a_cand, orden_valor) in zip(
                         informe.get("candidatos_detalle", [])[:_n_cand],
@@ -3789,6 +3814,8 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                         "estrechez": float(estrechez),
                         "orden_valor": float(orden_valor),
                         "zona": informe.get("zona"),
+                        "veredicto": informe.get("veredicto"),
+                        "orden": informe.get("orden"),
                         "texto": informe.get("texto"),
                         "tramos": informe.get("tramos"),
                         "perfil": informe.get("perfil"),
@@ -3876,6 +3903,8 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
             _hay_quiebre_confiable = any(x["confiable"] for x in por_quiebre)
             if informe is not None:
                 _informe_zona = informe
+                _sin_evidencia = informe.get("veredicto") in ("sin_quiebre",
+                                                              "compatible")
         except Exception:
             pass
 
@@ -3885,6 +3914,11 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
     # la candidata que las pruebas muestran correcta en el 100% de los casos.
     if _hay_quiebre_confiable:
         return sugerencias, False
+
+    # El informe concluyó que no hay evidencia de error: lo que quede en la
+    # tabla se muestra como marginal, no como corrección recomendada.
+    if _sin_evidencia:
+        return sugerencias, True
 
     if not diagnostico:
         return sugerencias, es_marginal
@@ -8288,14 +8322,14 @@ class PanelCodatacion(QWidget):
 
         # Criterio para ordenar los años de la zona compatible. Se aplica a
         # las sugerencias que vienen de la zona y a la lista de años del
-        # informe. El de omisión, por ancho, es el que se validó en la 2.5.0.
+        # informe. El de omisión es por probabilidad; por ancho es el de la 2.5.0.
         _fila_orden = QHBoxLayout()
         _fila_orden.addWidget(QLabel("Ordenar candidatas:"))
         self.combo_orden_candidatas = QComboBox()
         for _clave, _rot in (
-                ("ancho", "Por ancho (estrechos o anchos primero)"),
-                ("correlacion", "Por correlación"),
                 ("probabilidad", "Por probabilidad (correlación y ancho)"),
+                ("correlacion", "Por correlación"),
+                ("ancho", "Por ancho (estrechos o anchos primero)"),
                 ("anio", "Por año (de la corteza a la médula)")):
             self.combo_orden_candidatas.addItem(_rot, _clave)
         self.combo_orden_candidatas.setToolTip(
@@ -11400,7 +11434,9 @@ class PanelCodatacion(QWidget):
                 if inf.get("texto") and inf.get("zona"):
                     base = {"texto": inf["texto"], "zona": inf["zona"],
                             "tramos": inf.get("tramos"),
-                            "perfil": inf.get("perfil")}
+                            "perfil": inf.get("perfil"),
+                            "veredicto": inf.get("veredicto"),
+                            "orden": inf.get("orden")}
             except Exception as e:
                 self.txt_informe.setPlainText(
                     "No se pudo generar el informe de co-datación.\n\n"
@@ -11434,7 +11470,13 @@ class PanelCodatacion(QWidget):
                          f"{t['desfase']:>9}   {t['estado']}")
             L.append("")
         z = base.get("zona")
-        if z:
+        sin_error = base.get("veredicto") in ("sin_quiebre", "compatible")
+        if z and sin_error:
+            L.append(f"ZONA DE LA MEJOR PARTICIÓN:  {z[0]} a {z[1]}")
+            L.append("  Solo como referencia: el informe no encuentra evidencia")
+            L.append("  de un error de fechado en esta serie.")
+            L.append("")
+        elif z:
             L.append(f"ZONA COMPATIBLE:  {z[0]} a {z[1]}"
                      f"   ({z[1] - z[0] + 1} años)")
             L.append("  La zona reúne los años cuya correlación no se distingue")
@@ -11443,9 +11485,18 @@ class PanelCodatacion(QWidget):
             L.append("")
         cands = [x for x in (sugerencias or []) if x.get("origen") == "zona"]
         if cands:
-            L.append("AÑOS A REVISAR, por orden de probabilidad")
-            L.append("  El orden usa lo estrecho que es ese año en la cronología:")
-            L.append("  un anillo ausente aparece donde el árbol casi no formó leño.")
+            orden = base.get("orden") or self._orden_candidatas()
+            L.append("AÑOS A REVISAR, " + _qb.ORDENES_CANDIDATAS.get(orden, orden))
+            L.append({
+                "ancho": "  Primero los años estrechos de la cronología si falta un\n"
+                         "  anillo, los anchos si sobra.",
+                "correlacion": "  Primero el año donde la corrección deja la mejor\n"
+                               "  correlación con la referencia.",
+                "probabilidad": "  Combina la correlación de cada año con lo propio que es\n"
+                                "  su ancho del tipo de error: un ausente aparece en años\n"
+                                "  estrechos, un falso en años de buen crecimiento.",
+                "anio": "  De la corteza hacia la médula.",
+            }.get(orden, ""))
             L.append("")
             L.append(f"  {'#':>2}  {'año':>6}  {'corrección':<14}{'r resultante':>13}")
             for k, x in enumerate(cands[:10], start=1):

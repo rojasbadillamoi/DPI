@@ -322,18 +322,22 @@ Esta es la parte que distingue a DPI, y conviene seguirla en orden.
    empezar. Subirlo sin necesidad solo agrega hipótesis.
 3. **Lee el informe antes que la tabla.** La tabla da años; el informe dice
    *cuántos* anillos, *en qué dirección* y *con cuánto respaldo*. Te va a decir
-   «hay que insertar 1 anillo entre 1847 y 1863», no «+1».
+   «hay que insertar 1 anillo entre 1847 y 1863», no «+1». Y si la mejora no
+   supera lo que la misma búsqueda gana en las otras series fechadas del sitio,
+   te va a decir que la serie es **compatible con estar bien fechada**: en ese
+   caso no corrijas sin otra evidencia.
 4. **Mira el perfil del quiebre.** Si es un pico angosto, el año está
    determinado. Si es una meseta, elegir un año sería falsa precisión — revisa
    el rango completo.
 5. **Empieza por los años que te ordena**, no por el principio de la ventana.
    En `💡 Sugerencias`, «Ordenar candidatas» elige cómo:
+   - **Por probabilidad**, el de omisión: combina la correlación de cada año
+     con lo propio que es su ancho del tipo de error.
+   - **Por correlación**: primero el año donde la corrección deja la mejor
+     correlación con la referencia.
    - **Por ancho**: si falta un anillo, primero los años más estrechos de la
      cronología, porque un ausente aparece donde el árbol casi no formó leño;
      si sobra, los más anchos, porque un falso es una banda intra-anual.
-   - **Por correlación**: primero el año donde la corrección deja la mejor
-     correlación con la referencia.
-   - **Por probabilidad**: combina las dos cosas.
    - **Por año**: de la corteza hacia la médula, para recorrer la muestra en
      orden.
 

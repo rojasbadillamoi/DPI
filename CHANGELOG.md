@@ -12,18 +12,20 @@ capacidad, con **[nuevo]**.
 
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
-Cinco agregados pedidos desde el uso. Ninguno cambia lo que DPI calcula por
-omisión: con el orden «por ancho», el de la 2.5.0, el localizador da lo mismo
-que entonces en 72 de 72 casos.
+Cinco agregados pedidos desde el uso y una corrección del informe del
+localizador. Cambia una cosa por omisión: las candidatas se ordenan por
+probabilidad. Con el orden «por ancho», el de la 2.5.0, el localizador da lo
+mismo que entonces en 72 de 72 casos.
 
 ## 0.0 Elegir cómo se ordenan las candidatas a anillo ausente o falso **[nuevo]**
 
-En `💡 Sugerencias`, «Ordenar candidatas»: por ancho, por correlación, por
-probabilidad —la verosimilitud de la correlación de cada año, en escala z de
-Fisher, por un prior según su ancho en la cronología— o por año. El criterio
-llega al informe, a las candidatas de la zona que se prueban y al orden final
-de la tabla, que en el caso sin quiebre confiable volvía a ordenar por ancho
-aunque se hubiera pedido otra cosa.
+En `💡 Sugerencias`, «Ordenar candidatas»: por probabilidad, que es el de
+omisión, por ancho, por correlación o por año. La probabilidad multiplica la
+verosimilitud de la correlación de cada año, en escala z de Fisher, por un
+prior según su ancho en la cronología. El criterio llega al informe, a las
+candidatas de la zona que se prueban y al orden final de la tabla, que en el
+caso sin quiebre confiable volvía a ordenar por ancho aunque se hubiera pedido
+otra cosa.
 
 Medido con las seis cronologías de validación, 1380 casos entre ausentes y
 falsos, con el error en el tipo de año donde ocurre o al azar
@@ -37,7 +39,22 @@ falsos) se eligió dejando una cronología fuera cada vez. No se muestran
 porcentajes: calibradas, las probabilidades cuadran en promedio pero no
 discriminan, así que sirven para ordenar y no para afirmar.
 
-## 0.1 Índice de excentricidad de la rodela y de sus anillos **[nuevo]**
+## 0.1 El informe ya no propone corregir series bien fechadas **[error]**
+
+La búsqueda encuentra siempre alguna partición, también en una serie bien
+fechada, y el informe la presentaba como un error: «hay que INSERTAR 10
+anillos», aunque la misma frase anterior dijera que la mejora no superaba el
+umbral del sitio, o «r = 0,37 sin corregir, sube a r = 0,24», con la
+correlación bajando. El recuadro de Co-datación repetía la orden. Ahora el
+informe da un veredicto —sin quiebre, compatible con estar bien fechada, o
+quiebre— y el texto, el recuadro y la tabla lo siguen: sin evidencia de error,
+el recuadro dice «Serie bien fechada» y las correcciones quedan como
+marginales. En 48 series bien fechadas de las seis cronologías, 38 quedan así
+y 10 siguen marcando un quiebre, la tasa de falsos positivos ya conocida del
+umbral; con un anillo ausente puesto a propósito, 43 de 48 dan quiebre. Solo
+cambia lo que se dice: la zona, las candidatas y el umbral son los mismos.
+
+## 0.2 Índice de excentricidad de la rodela y de sus anillos **[nuevo]**
 
 `🔧 Herramientas → ⊙ Excentricidad de la rodela`, con los radios guardados de
 una sección medidos desde la médula. Separa la forma del contorno —elipse
@@ -50,7 +67,7 @@ sintéticas de forma y médula conocidas: una elipse de razón 0,6 con la médul
 0,3 da exactamente eso, también midiendo de la corteza a la médula, y 0,617 y
 0,299 con 3 % de ruido en los anchos.
 
-## 0.2 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
+## 0.3 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
 
 En la pestaña Cronología, «Cofechada por» y «Última revisión», que se toma de
 la fecha del archivo de series modificado más recientemente y respeta la que se
@@ -62,12 +79,12 @@ lo que DendroRed entiende por autor. `🌐 Subir a DendroRed` abre su pestaña
 Importar: se sube desde la página y no desde DPI para que valide, avise de
 duplicados y deje deshacer. Necesita la migración 0.5 de DendroRed.
 
-## 0.3 Negativo en los filtros de color **[nuevo]**
+## 0.4 Negativo en los filtros de color **[nuevo]**
 
 `Ctrl+I` o en `🎨 Colores`. Invierte solo lo que se ve, y se recuerda por
 especie y canal como el brillo y el contraste.
 
-## 0.4 Zoom en el informe de COFECHA **[nuevo]**
+## 0.5 Zoom en el informe de COFECHA **[nuevo]**
 
 `A−`, `A+`, `100 %`, `Ctrl++`, `Ctrl+−`, `Ctrl+0` y `Ctrl` + rueda. Cambia el
 tamaño de la letra, así que las columnas siguen alineadas, y queda guardado.
