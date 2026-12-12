@@ -19,7 +19,7 @@ import pandas as pd
 import os
 
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings, QEvent
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QSpinBox, QCheckBox, QComboBox, QPlainTextEdit,
@@ -71,6 +71,12 @@ class _HiloAnalisis(QThread):
         except Exception as e:
             import traceback
             self.fallado.emit(f"{e}\n\n{traceback.format_exc()}")
+
+
+# Tamaño de la letra del informe, en puntos. 9 es el «100 %».
+TAM_FUENTE_INFORME = 9
+TAM_FUENTE_MIN = 5
+TAM_FUENTE_MAX = 28
 
 
 class PestanaCofecha(QWidget):
@@ -244,7 +250,6 @@ class PestanaCofecha(QWidget):
         # cualquier otra fuente las columnas se desalinean.
         fuente = QFont("Monospace")
         fuente.setStyleHint(QFont.StyleHint.TypeWriter)
-        fuente.setPointSize(9)
         self.texto.setFont(fuente)
         self.texto.setPlaceholderText(
             "Carga las series y pulsa «Analizar colección».\n\n"
@@ -252,6 +257,34 @@ class PestanaCofecha(QWidget):
         lay_der.addWidget(self.texto, 1)
 
         fila_exp = QHBoxLayout()
+        # Zoom del informe. Son 130 columnas de ancho fijo: en una pantalla
+        # chica no caben sin achicar la letra, y para leer una parte en
+        # detalle hace falta agrandarla. Se cambia el tamaño de la fuente y no
+        # se escala la vista, así que las columnas siguen alineadas.
+        fila_exp.addWidget(QLabel("Zoom:"))
+        btn_menos = QPushButton("A−")
+        btn_menos.setToolTip("Achicar la letra del informe (Ctrl+−)")
+        btn_menos.clicked.connect(lambda: self._cambiar_zoom(-1))
+        btn_mas = QPushButton("A+")
+        btn_mas.setToolTip("Agrandar la letra del informe (Ctrl++)")
+        btn_mas.clicked.connect(lambda: self._cambiar_zoom(+1))
+        btn_normal = QPushButton("100 %")
+        btn_normal.setToolTip("Volver al tamaño normal (Ctrl+0)")
+        btn_normal.clicked.connect(lambda: self._fijar_zoom(TAM_FUENTE_INFORME))
+        for _b in (btn_menos, btn_mas, btn_normal):
+            _b.setMaximumWidth(60)
+            fila_exp.addWidget(_b)
+        self.lbl_zoom = QLabel()
+        fila_exp.addWidget(self.lbl_zoom)
+        for _tecla, _paso in (("Ctrl++", +1), ("Ctrl+=", +1), ("Ctrl+-", -1)):
+            QShortcut(QKeySequence(_tecla), self).activated.connect(
+                lambda p=_paso: self._cambiar_zoom(p))
+        QShortcut(QKeySequence("Ctrl+0"), self).activated.connect(
+            lambda: self._fijar_zoom(TAM_FUENTE_INFORME))
+        # Ctrl+rueda ya hacía zoom en un texto de solo lectura, pero por su
+        # cuenta: no quedaba guardado ni se veía el porcentaje. Se intercepta
+        # para que pase por el mismo camino que los botones.
+        self.texto.viewport().installEventFilter(self)
         fila_exp.addStretch()
         self.btn_exportar = QPushButton("💾 Exportar informe (.OUT)")
         self.btn_exportar.clicked.connect(self.exportar)
@@ -262,6 +295,9 @@ class PestanaCofecha(QWidget):
         self.btn_copiar.setEnabled(False)
         fila_exp.addWidget(self.btn_copiar)
         lay_der.addLayout(fila_exp)
+
+        self._fijar_zoom(self._ajustes().value(
+            "cofecha/tam_fuente", TAM_FUENTE_INFORME, type=int))
 
         split.addWidget(der)
         split.setStretchFactor(0, 0)
@@ -285,6 +321,30 @@ class PestanaCofecha(QWidget):
             f"<span style='color:{color_secundario()};'>carga todas las series "
             "juntas; el maestro se recalcula excluyendo cada serie "
             "(leave-one-out), como en COFECHA.</span>")
+
+    # ------------------------------------------------------------------
+    # Zoom del informe
+    # ------------------------------------------------------------------
+    def _fijar_zoom(self, puntos: int):
+        puntos = max(TAM_FUENTE_MIN, min(TAM_FUENTE_MAX, int(puntos)))
+        fuente = self.texto.font()
+        fuente.setPointSize(puntos)
+        self.texto.setFont(fuente)
+        self.lbl_zoom.setText(f"{round(100 * puntos / TAM_FUENTE_INFORME)} %")
+        self._ajustes().setValue("cofecha/tam_fuente", puntos)
+
+    def _cambiar_zoom(self, pasos: int):
+        self._fijar_zoom(self.texto.font().pointSize() + pasos)
+
+    def eventFilter(self, obj, event):
+        if (obj is self.texto.viewport()
+                and event.type() == QEvent.Type.Wheel
+                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            delta = event.angleDelta().y()
+            if delta:
+                self._cambiar_zoom(1 if delta > 0 else -1)
+            return True
+        return super().eventFilter(obj, event)
 
     def changeEvent(self, event):
         """Repinta lo que lleva color incrustado cuando cambia el tema."""
