@@ -376,7 +376,7 @@ ORDEN_CANDIDATAS_DEFECTO = "probabilidad"
 # cronología, y eso informa poco; «año estrecho» es el cuarto más estrecho.
 #
 # Medido con el error en el tipo de año donde ocurre, el año verdadero queda
-# entre los cinco primeros en el 75 % de los ausentes y el 68 % de los falsos,
+# entre los cinco primeros en el 76 % de los ausentes y el 69 % de los falsos,
 # contra 59 y 64 % ordenando por correlación y 51 y 40 % por ancho. Con el
 # error puesto al azar gana la correlación sola (61 %): el ancho ayuda solo
 # cuando el error está donde la madera lo hace esperable.

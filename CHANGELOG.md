@@ -30,10 +30,12 @@ otra cosa.
 Medido con las seis cronologías de validación, 1380 casos entre ausentes y
 falsos, con el error en el tipo de año donde ocurre o al azar
 (`Validacion/orden_candidatas*.py`). Con el error donde ocurre en la madera, el
-año verdadero queda entre los cinco primeros en el 75 % de los ausentes por
-probabilidad, el 59 % por correlación y el 51 % por ancho; en los falsos, 68,
-64 y 40 %. Ordenar solo por ancho deja el primer candidato a 11 años del
-verdadero (mediana); por correlación o probabilidad, a 3. Con el error al azar
+año verdadero queda entre los cinco primeros en el 76 % de los ausentes por
+probabilidad, el 59 % por correlación y el 51 % por ancho; en los falsos, 69,
+64 y 40 %. Entre las ocho primeras, con los escenarios de la tabla del
+artículo, sube del 72 % de la 2.5.0 al 81 %. Ordenar solo por ancho deja el
+primer candidato a 11 años del verdadero (mediana); por correlación o
+probabilidad, a 3 o 4. Con el error al azar
 gana la correlación sola. El peso del ancho (0,10 para ausentes, 0,05 para
 falsos) se eligió dejando una cronología fuera cada vez. No se muestran
 porcentajes: calibradas, las probabilidades cuadran en promedio pero no

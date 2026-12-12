@@ -351,7 +351,7 @@ Esta es la parte que distingue a DPI, y conviene seguirla en orden.
 
    Medido con las seis cronologías de validación, con el error puesto en el
    tipo de año donde ocurre, el año verdadero quedó entre los cinco primeros en
-   el 75 % de los ausentes **por probabilidad**, el 59 % por correlación y el
+   el 76 % de los ausentes **por probabilidad**, el 59 % por correlación y el
    51 % por ancho; el primer candidato quedó a 3 años del verdadero ordenando
    por correlación o probabilidad, y a 11 ordenando solo por ancho. Si el error
    puede estar en cualquier año, ordena **por correlación**.
