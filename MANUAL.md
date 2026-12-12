@@ -59,7 +59,7 @@ formas de actualizar:
   que es más nuevo y reemplaza el anterior:
 
   ```bash
-  sudo apt install ./dendro-pixel-interface-dpi_2.5.0_all.deb
+  sudo apt install ./dendro-pixel-interface-dpi_2.6.0_all.deb
   ```
 
 - **Sin terminal**: desinstala DPI desde el Centro de Aplicaciones y vuelve a
@@ -141,6 +141,10 @@ necesitas para el pith offset y para el ITRDB.
 - **Canales y contraste** (`1`–`5` para RGB, R, G, B, Gris). En latifoliadas
   difíciles el canal azul o el rojo separan el límite que en RGB no se ve. El
   ajuste queda guardado por especie y por canal.
+- **Negativo** (`Ctrl+I`, en `🎨 Colores`): invierte los tonos. En algunas
+  maderas el límite se distingue mejor claro sobre oscuro. Solo cambia lo que
+  ves: la autodetección, EW/LW y la intensidad siguen leyendo la imagen
+  original.
 
   ![La misma madera en RGB y en canal rojo](manual/04-canales.png)
 
@@ -239,6 +243,22 @@ reimportas el `.rwl`.
 El progreso se guarda solo mientras mides, en un archivo lateral junto a la
 imagen. Si se cierra el programa, al reabrir la imagen está todo.
 
+### Excentricidad de la rodela
+
+Con varios radios de la misma sección medidos **desde la médula**,
+`🔧 Herramientas → ⊙ Excentricidad de la rodela` separa dos cosas:
+
+- **La forma** del contorno: una elipse ajustada a los extremos de los radios,
+  con su excentricidad (0 es un círculo) y la razón entre sus ejes. Hacen falta
+  cinco radios o más.
+- **La posición de la médula** respecto de esa forma: 0 si está en el centro,
+  1 si está en el borde, y en qué dirección. Hacen falta tres radios o más.
+
+Las dos se calculan también año por año, con el borde de cada anillo, para ver
+cuándo empezó el crecimiento a ser excéntrico. Para dos radios opuestos está
+además el índice clásico (a − b)/(a + b) de cada año (Braam et al., 1987) y su
+versión acumulada. La tabla y el gráfico se exportan.
+
 ---
 
 ## 5. Co-datación
@@ -307,10 +327,22 @@ Esta es la parte que distingue a DPI, y conviene seguirla en orden.
    determinado. Si es una meseta, elegir un año sería falsa precisión — revisa
    el rango completo.
 5. **Empieza por los años que te ordena**, no por el principio de la ventana.
-   Si falta un anillo, primero van los años más estrechos de la cronología,
-   porque un anillo ausente aparece donde el árbol casi no formó leño; si
-   sobra, los más anchos, porque un anillo falso es una banda intra-anual
-   dentro de un año de buen crecimiento.
+   En `💡 Sugerencias`, «Ordenar candidatas» elige cómo:
+   - **Por ancho**: si falta un anillo, primero los años más estrechos de la
+     cronología, porque un ausente aparece donde el árbol casi no formó leño;
+     si sobra, los más anchos, porque un falso es una banda intra-anual.
+   - **Por correlación**: primero el año donde la corrección deja la mejor
+     correlación con la referencia.
+   - **Por probabilidad**: combina las dos cosas.
+   - **Por año**: de la corteza hacia la médula, para recorrer la muestra en
+     orden.
+
+   Medido con las seis cronologías de validación, con el error puesto en el
+   tipo de año donde ocurre, el año verdadero quedó entre los cinco primeros en
+   el 75 % de los ausentes **por probabilidad**, el 59 % por correlación y el
+   51 % por ancho; el primer candidato quedó a 3 años del verdadero ordenando
+   por correlación o probabilidad, y a 11 ordenando solo por ancho. Si el error
+   puede estar en cualquier año, ordena **por correlación**.
 6. **Confírmalo en el skeleton.** La decisión final es visual.
 7. **Vuelve a COFECHA** y verifica que el segmento quedó limpio.
 
@@ -380,12 +412,15 @@ en series bien fechadas—, y por eso el paso siguiente es el localizador de
 quiebres y no corregir a ciegas.
 
 `💾 Exportar informe (.OUT)` entrega el archivo de siete partes, el mismo que
-ya sabes leer.
+ya sabes leer. Para agrandar o achicar la letra del informe: `A+` y `A−` bajo
+el texto, `Ctrl` y la rueda del ratón, o `Ctrl++`, `Ctrl+−` y `Ctrl+0`. El
+tamaño queda guardado.
 
 **Fidelidad y velocidad.** Reimplementado desde el artículo de Holmes (1983) y
-el manual de la DPL, no desde el código de COFECHA. Error medio por serie de
-0,018 contra corridas reales, y cero discrepancias en los umbrales de 0,30 y
-0,40 sobre 238 series. 1600 series en 8,8 segundos, en segundo plano y con
+el manual de la DPL, no desde el código de COFECHA. Contra corridas reales de
+seis cronologías, el error medio por serie es de 0,026 en las 348 series
+corridas con segmentos de 50 años, sin ninguna discrepancia en los umbrales de
+0,30 y 0,40. 1600 series en 8,8 segundos, en segundo plano y con
 botón de cancelar.
 
 ---
@@ -397,6 +432,20 @@ agregación, y `⚙ Generar cronología`. Salen las tres curvas —raw, standard
 residual— y la EPS móvil sobre el mismo gráfico.
 
 ![Pestaña Cronología con una cronología de 1239 años](manual/10-cronologia-qlh.png)
+
+Arriba van **Cofechada por** y **Última revisión**. El nombre queda guardado
+para la próxima vez; la fecha se toma sola del archivo de series modificado más
+recientemente, y si la cambias a mano se respeta la tuya. Los dos viajan con la
+cronología exportada.
+
+`📤 Ficha para DendroRed` guarda los datos de la cronología en el formato que
+importa [DendroRed](https://dendrored.github.io): período, primer año con EPS ≥
+0,85, árboles, radios, intercorrelación y sensibilidad media calculadas como
+COFECHA, Rbar, EPS, estandarización, quien cofechó (que en DendroRed es el
+autor) y la última revisión. Te pide lo que DPI no sabe: código del sitio,
+especie, responsable y, si el sitio todavía no está en DendroRed, sus
+coordenadas. `🌐 Subir a DendroRed` abre la pestaña Importar de la página, donde
+inicias sesión y cargas la ficha.
 
 El panel de **Información / metadatos**, a la derecha, es la parte que hay que
 aprender a leer. Ahí están las dos cosas que suelen darse por sabidas y casi
@@ -496,8 +545,11 @@ anomalías · `Ctrl+P` médula
 
 **Edición:** `Ctrl+Z` deshacer · `Ctrl+Y` rehacer
 
-**Vista:** `Ctrl+B` vista dividida · `1`–`5` canal RGB/R/G/B/Gris · rueda del
-ratón zoom · botón central pan
+**Vista:** `Ctrl+B` vista dividida · `1`–`5` canal RGB/R/G/B/Gris · `Ctrl+I`
+negativo · rueda del ratón zoom · botón central pan
+
+**Informe de COFECHA:** `Ctrl++` y `Ctrl+−` letra más grande o más chica ·
+`Ctrl+0` tamaño normal · `Ctrl` + rueda
 
 **En modo médula:** `Enter` confirma · `Esc` cancela
 
@@ -530,7 +582,7 @@ intensidad de madera.
 
 ---
 
-*Manual de **DPI 2.5.0**. Las capturas se tomaron en 2.3: entre esa versión y
+*Manual de **DPI 2.6.0**. Las capturas se tomaron en 2.3: entre esa versión y
 esta cambió el orden de las pestañas, no su contenido.
 Software libre bajo GPL v3 · <https://rojasbadillamoi.github.io/DPI/>
 Dudas y errores: moisese.rojasbadilla@gmail.com*

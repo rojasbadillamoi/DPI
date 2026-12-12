@@ -1,12 +1,76 @@
 # DPI — Registro de cambios
 
-**Dendro Pixel Interface 2.5.0 · Suite MoiCedrus**
-Desde la versión 2.0.0 hasta la 2.5.0
+**Dendro Pixel Interface 2.6.0 · Suite MoiCedrus**
+Desde la versión 2.0.0 hasta la 2.6.0
 
 Cada cambio dice qué se hizo y, cuando corresponde, con qué evidencia se
 decidió. Los que corrigen un error real de DPI van marcados con **[error]**;
 los que acercan el programa a COFECHA, con **[fidelidad]**; los que agregan
 capacidad, con **[nuevo]**.
+
+---
+
+# 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
+
+Cinco agregados pedidos desde el uso. Ninguno cambia lo que DPI calcula por
+omisión: con el orden «por ancho», el de la 2.5.0, el localizador da lo mismo
+que entonces en 72 de 72 casos.
+
+## 0.0 Elegir cómo se ordenan las candidatas a anillo ausente o falso **[nuevo]**
+
+En `💡 Sugerencias`, «Ordenar candidatas»: por ancho, por correlación, por
+probabilidad —la verosimilitud de la correlación de cada año, en escala z de
+Fisher, por un prior según su ancho en la cronología— o por año. El criterio
+llega al informe, a las candidatas de la zona que se prueban y al orden final
+de la tabla, que en el caso sin quiebre confiable volvía a ordenar por ancho
+aunque se hubiera pedido otra cosa.
+
+Medido con las seis cronologías de validación, 1380 casos entre ausentes y
+falsos, con el error en el tipo de año donde ocurre o al azar
+(`Validacion/orden_candidatas*.py`). Con el error donde ocurre en la madera, el
+año verdadero queda entre los cinco primeros en el 75 % de los ausentes por
+probabilidad, el 59 % por correlación y el 51 % por ancho; en los falsos, 68,
+64 y 40 %. Ordenar solo por ancho deja el primer candidato a 11 años del
+verdadero (mediana); por correlación o probabilidad, a 3. Con el error al azar
+gana la correlación sola. El peso del ancho (0,10 para ausentes, 0,05 para
+falsos) se eligió dejando una cronología fuera cada vez. No se muestran
+porcentajes: calibradas, las probabilidades cuadran en promedio pero no
+discriminan, así que sirven para ordenar y no para afirmar.
+
+## 0.1 Índice de excentricidad de la rodela y de sus anillos **[nuevo]**
+
+`🔧 Herramientas → ⊙ Excentricidad de la rodela`, con los radios guardados de
+una sección medidos desde la médula. Separa la forma del contorno —elipse
+ajustada por mínimos cuadrados (Fitzgibbon et al., 1999), con su excentricidad
+y razón de ejes, desde cinco radios— de la posición de la médula respecto de
+esa forma —0 centrada, 1 en el borde, desde tres radios—, para la rodela y año
+por año con el borde de cada anillo. Para dos radios opuestos da el índice
+(a − b)/(a + b) anual y acumulado (Braam et al., 1987). Verificado con rodelas
+sintéticas de forma y médula conocidas: una elipse de razón 0,6 con la médula a
+0,3 da exactamente eso, también midiendo de la corteza a la médula, y 0,617 y
+0,299 con 3 % de ruido en los anchos.
+
+## 0.2 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
+
+En la pestaña Cronología, «Cofechada por» y «Última revisión», que se toma de
+la fecha del archivo de series modificado más recientemente y respeta la que se
+ponga a mano. Viajan en los metadatos de la cronología exportada.
+`📤 Ficha para DendroRed` guarda el CSV que importa DendroRed, con sus mismas
+columnas; la intercorrelación y la sensibilidad media salen del motor COFECHA
+(en RRL, 0,653, la misma de la validación). Quien cofechó va como autor, que es
+lo que DendroRed entiende por autor. `🌐 Subir a DendroRed` abre su pestaña
+Importar: se sube desde la página y no desde DPI para que valide, avise de
+duplicados y deje deshacer. Necesita la migración 0.5 de DendroRed.
+
+## 0.3 Negativo en los filtros de color **[nuevo]**
+
+`Ctrl+I` o en `🎨 Colores`. Invierte solo lo que se ve, y se recuerda por
+especie y canal como el brillo y el contraste.
+
+## 0.4 Zoom en el informe de COFECHA **[nuevo]**
+
+`A−`, `A+`, `100 %`, `Ctrl++`, `Ctrl+−`, `Ctrl+0` y `Ctrl` + rueda. Cambia el
+tamaño de la letra, así que las columnas siguen alineadas, y queda guardado.
 
 ---
 
