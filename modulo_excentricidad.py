@@ -257,3 +257,140 @@ def indice_par(ra: dict, rb: dict) -> pd.DataFrame:
         "anual": (a - b) / suma,
         "acumulado": (ca.loc[comunes] - cb.loc[comunes]) / sum_c,
     })
+
+
+# ---------------------------------------------------------------------------
+# Rodela escaneada: borde y médula desde la imagen
+# ---------------------------------------------------------------------------
+# En una rodela escaneada el borde se ve solo, porque el fondo del escáner es
+# uniforme, y la forma no necesita radios. Eso importa en especies como la
+# queñoa (Polylepis), donde no se puede medir más de uno o dos radios.
+
+def _reducir(img, max_lado):
+    import cv2
+    h, w = img.shape[:2]
+    f = min(1.0, float(max_lado) / max(h, w))
+    if f < 1.0:
+        img = cv2.resize(img, (int(round(w * f)), int(round(h * f))),
+                         interpolation=cv2.INTER_AREA)
+    return img, f
+
+
+def detectar_contorno(img_bgr: np.ndarray, max_lado: int = 900):
+    """Contorno de la rodela, en píxeles de la imagen completa.
+
+    El color del fondo se toma del marco de la imagen; lo que se aparta de él
+    es madera. Se umbraliza esa distancia de color con Otsu, se cierran las
+    grietas, se rellenan los huecos y se queda la mancha más grande, que es la
+    rodela aunque haya etiquetas o reglas alrededor. Devuelve un arreglo N×2,
+    o None si no encuentra algo razonable (menos del 3 % de la imagen o casi
+    toda ella).
+    """
+    import cv2
+    chico, f = _reducir(img_bgr, max_lado)
+    lab = cv2.cvtColor(chico, cv2.COLOR_BGR2LAB).astype(np.float32)
+    h, w = lab.shape[:2]
+    m = max(2, int(0.02 * min(h, w)))
+    marco = np.concatenate([lab[:m].reshape(-1, 3), lab[-m:].reshape(-1, 3),
+                            lab[:, :m].reshape(-1, 3), lab[:, -m:].reshape(-1, 3)])
+    fondo = np.median(marco, axis=0)
+    dist = np.sqrt(((lab - fondo) ** 2).sum(axis=2))
+    dist = cv2.GaussianBlur(dist, (0, 0), 2)
+    d8 = cv2.normalize(dist, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    _, mascara = cv2.threshold(d8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    k = max(3, int(0.015 * min(h, w)) | 1)
+    nucleo = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, nucleo, iterations=2)
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, nucleo)
+    contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contornos:
+        return None
+    c = max(contornos, key=cv2.contourArea)
+    frac = cv2.contourArea(c) / float(h * w)
+    if frac < 0.03 or frac > 0.97:
+        return None
+    return c.reshape(-1, 2).astype(float) / f
+
+
+def muestrear_contorno(contorno: np.ndarray, n: int = 48) -> np.ndarray:
+    """n puntos repartidos a igual distancia a lo largo del contorno."""
+    c = np.asarray(contorno, dtype=float)
+    cerrado = np.vstack([c, c[:1]])
+    seg = np.hypot(*np.diff(cerrado, axis=0).T)
+    acum = np.concatenate([[0.0], np.cumsum(seg)])
+    objetivo = np.linspace(0, acum[-1], n, endpoint=False)
+    x = np.interp(objetivo, acum, cerrado[:, 0])
+    y = np.interp(objetivo, acum, cerrado[:, 1])
+    return np.column_stack([x, y])
+
+
+def centroide_poligono(pts: np.ndarray) -> np.ndarray:
+    x, y = pts[:, 0], pts[:, 1]
+    x1, y1 = np.roll(x, -1), np.roll(y, -1)
+    cruz = x * y1 - x1 * y
+    a = cruz.sum() / 2.0
+    if abs(a) < 1e-12:
+        return pts.mean(axis=0)
+    return np.array([((x + x1) * cruz).sum(), ((y + y1) * cruz).sum()]) / (6.0 * a)
+
+
+def _alcance_poligono(pts: np.ndarray, origen: np.ndarray, direccion: np.ndarray) -> float:
+    """Distancia desde `origen` hasta el borde del polígono en `direccion`."""
+    d = direccion / np.hypot(*direccion)
+    mejor = np.inf
+    a = pts
+    b = np.roll(pts, -1, axis=0)
+    for p, q in zip(a, b):
+        e = q - p
+        den = d[0] * (-e[1]) - d[1] * (-e[0])
+        if abs(den) < 1e-12:
+            continue
+        w = p - origen
+        t = (w[0] * (-e[1]) - w[1] * (-e[0])) / den
+        s = (d[0] * w[1] - d[1] * w[0]) / den
+        if t > 0 and 0 <= s <= 1:
+            mejor = min(mejor, t)
+    return float(mejor)
+
+
+def indices_rodela(borde: np.ndarray, medula: np.ndarray,
+                   centro: np.ndarray | None = None) -> dict:
+    """Forma y médula con el contorno completo de una rodela (en mm).
+
+    La forma sale de la elipse ajustada al contorno. La médula se mide
+    respecto del contorno REAL, no de la elipse: su distancia al centro de la
+    rodela dividida por la distancia del centro al borde en esa misma
+    dirección. En una rodela lobulada la elipse describe mal dónde está el
+    borde, y eso movería la cifra sin que la médula se haya movido. El centro
+    es el centroide del contorno, salvo que se dé otro.
+
+    La médula no se detecta sola: se probó con el tensor de estructura sobre
+    rodelas de ciprés escaneadas y falló en las cuatro, por las grietas y los
+    límites de duramen. Se toma del inicio de los radios o la marca el usuario.
+    """
+    res = indices_contorno(borde, medula)
+    if len(borde) >= 12:
+        c = (np.asarray(centro, dtype=float) if centro is not None
+             else centroide_poligono(borde))
+        res["centro"] = c
+        v = np.asarray(medula, dtype=float) - c
+        d = float(np.hypot(*v))
+        if d > 1e-9:
+            alcance = _alcance_poligono(borde, c, v)
+            res["medula_relativa"] = float(d / alcance) if np.isfinite(alcance) else np.nan
+            res["medula_angulo"] = float(np.degrees(np.arctan2(-v[1], v[0])) % 360)
+        else:
+            res["medula_relativa"], res["medula_angulo"] = 0.0, np.nan
+        res["medula_mm"] = d
+        res["referencia_medula"] = "contorno"
+        # Diámetros extremos por el centroide: una medida de forma que no
+        # supone elipse.
+        angs = np.radians(np.arange(0, 180, 2))
+        diam = [(_alcance_poligono(borde, c, np.array([np.cos(a), np.sin(a)])) +
+                 _alcance_poligono(borde, c, -np.array([np.cos(a), np.sin(a)])))
+                for a in angs]
+        diam = np.array([x for x in diam if np.isfinite(x)])
+        if diam.size:
+            res["diametro_max_mm"] = float(diam.max())
+            res["diametro_min_mm"] = float(diam.min())
+    return res

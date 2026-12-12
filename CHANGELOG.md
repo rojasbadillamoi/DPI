@@ -54,18 +54,25 @@ y 10 siguen marcando un quiebre, la tasa de falsos positivos ya conocida del
 umbral; con un anillo ausente puesto a propósito, 43 de 48 dan quiebre. Solo
 cambia lo que se dice: la zona, las candidatas y el umbral son los mismos.
 
-## 0.2 Índice de excentricidad de la rodela y de sus anillos **[nuevo]**
+## 0.2 Excentricidad de la rodela **[nuevo]**
 
-`🔧 Herramientas → ⊙ Excentricidad de la rodela`, con los radios guardados de
-una sección medidos desde la médula. Separa la forma del contorno —elipse
-ajustada por mínimos cuadrados (Fitzgibbon et al., 1999), con su excentricidad
-y razón de ejes, desde cinco radios— de la posición de la médula respecto de
-esa forma —0 centrada, 1 en el borde, desde tres radios—, para la rodela y año
-por año con el borde de cada anillo. Para dos radios opuestos da el índice
-(a − b)/(a + b) anual y acumulado (Braam et al., 1987). Verificado con rodelas
-sintéticas de forma y médula conocidas: una elipse de razón 0,6 con la médula a
-0,3 da exactamente eso, también midiendo de la corteza a la médula, y 0,617 y
-0,299 con 3 % de ruido en los anchos.
+`🔧 Herramientas → ⊙ Excentricidad de la rodela`. El programa detecta el borde
+de la rodela en la imagen —en un escaneo el fondo es uniforme y el borde se ve
+solo— y su centro, el centroide del contorno; los dos se corrigen arrastrando
+los puntos. La médula sale del inicio de los radios guardados o se marca con un
+clic. No hacen falta radios: en especies como la queñoa no se puede medir más
+de uno o dos. Se informa la forma —elipse ajustada (Fitzgibbon et al., 1999),
+con su excentricidad y razón de ejes, y los diámetros extremos por el centro—
+y la posición de la médula, medida respecto del contorno real: 0 en el centro,
+1 en el borde, y en qué dirección. Con dos radios opuestos se agrega la serie
+anual (a − b)/(a + b) (Braam et al., 1987). Lo corregido queda guardado con la
+imagen, y se exportan la tabla y la imagen con el contorno.
+
+En cuatro rodelas de ciprés escaneadas el borde siguió los lóbulos y dejó
+fuera etiquetas y escala; en rodelas sintéticas queda a menos de 2 píxeles del
+real. La médula NO se detecta sola: se probó con el tensor de estructura y
+falló en las cuatro rodelas reales, por las grietas que nacen en ella y los
+límites del duramen, así que se pide en vez de adivinarla.
 
 ## 0.3 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
 

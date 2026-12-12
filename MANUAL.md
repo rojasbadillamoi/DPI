@@ -245,19 +245,24 @@ imagen. Si se cierra el programa, al reabrir la imagen está todo.
 
 ### Excentricidad de la rodela
 
-Con varios radios de la misma sección medidos **desde la médula**,
-`🔧 Herramientas → ⊙ Excentricidad de la rodela` separa dos cosas:
+`🔧 Herramientas → ⊙ Excentricidad de la rodela` abre la rodela con su
+**borde** (verde) y su **centro** (azul) ya puestos: en un escaneo el borde se
+ve solo. Si no calzan, arrastra los puntos. La **médula** (roja) sale del inicio
+de los radios que hayas guardado; si no hay, activa «Marcar la médula» y haz
+clic sobre ella. La rueda del ratón acerca la imagen.
 
-- **La forma** del contorno: una elipse ajustada a los extremos de los radios,
-  con su excentricidad (0 es un círculo) y la razón entre sus ejes. Hacen falta
-  cinco radios o más.
-- **La posición de la médula** respecto de esa forma: 0 si está en el centro,
-  1 si está en el borde, y en qué dirección. Hacen falta tres radios o más.
+A la derecha aparecen:
 
-Las dos se calculan también año por año, con el borde de cada anillo, para ver
-cuándo empezó el crecimiento a ser excéntrico. Para dos radios opuestos está
-además el índice clásico (a − b)/(a + b) de cada año (Braam et al., 1987) y su
-versión acumulada. La tabla y el gráfico se exportan.
+- **La forma**: la elipse ajustada al borde, con su excentricidad (0 es un
+  círculo) y la razón entre sus ejes, y los diámetros extremos por el centro.
+- **La médula**: a qué fracción del camino entre el centro y el borde está
+  (0 en el centro, 1 en el borde) y hacia dónde. Se mide sobre el borde real,
+  no sobre la elipse, para que una rodela lobulada no la desvíe.
+
+No hacen falta radios. Si guardaste **dos radios opuestos**, se agrega la serie
+anual (a − b)/(a + b) (Braam et al., 1987) y su versión acumulada. Lo que
+corrijas queda guardado con la imagen; se exportan la tabla y la imagen con el
+contorno.
 
 ---
 

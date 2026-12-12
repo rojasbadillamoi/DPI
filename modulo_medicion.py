@@ -42,7 +42,6 @@ from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSettings, QEvent
 from estilos import SECUNDARIO_QSS, color_secundario
 import json_seguro as _js
 import estilos_graficos as _gr
-import modulo_excentricidad as _exc
 from modulo_codatacion import leer_archivo_tucson, leer_wid
 from modulo_autodeteccion import (
     cargar_perfiles, guardar_perfiles,
@@ -4585,9 +4584,10 @@ class PestanaImagen(QWidget):
 
         self.btn_excentricidad = QPushButton("⊙ Excentricidad de la rodela")
         self.btn_excentricidad.setToolTip(
-            "Con dos o más radios guardados de la misma sección, medidos desde\n"
-            "la médula: forma del contorno, posición de la médula respecto de\n"
-            "esa forma, y las dos cosas año por año.")
+            "Forma de la rodela, su centro y dónde está la médula respecto de\n"
+            "ellos. El borde y el centro se detectan en la imagen y se corrigen\n"
+            "arrastrando; la médula sale de los radios o se marca con un clic.\n"
+            "Con dos radios opuestos, también la serie anual.")
         self.btn_excentricidad.clicked.connect(
             lambda: (self._popup_herram.hide(), self._mostrar_excentricidad()))
         ph_layout.addWidget(self.btn_excentricidad)
@@ -6676,140 +6676,30 @@ class PestanaImagen(QWidget):
         self.label_estado.setText(f"Radio '{nombre}' guardado. Listo para medir nuevo radio.")
 
     def _mostrar_excentricidad(self):
-        """Forma de la rodela, posición de la médula y su evolución anual."""
-        res = _exc.analizar(self.caminos_guardados, self.vista.pixeles_por_mm)
-        n = res.get("n_radios", 0)
-        if n < 2:
-            QMessageBox.information(
-                self, "Excentricidad",
-                "Hacen falta al menos dos radios guardados de esta sección, "
-                "medidos desde la médula.\n\n"
-                "Con dos se calcula el índice de radios opuestos; con tres o "
-                "más, la posición de la médula; con cinco o más, también la "
-                "forma de la rodela."
-                + ("\n\nEl radio que estás midiendo todavía no cuenta: "
-                   "guárdalo primero." if self.datos_medidos else ""))
+        """Forma de la rodela, su centro y la posición de la médula.
+
+        El borde y el centro los detecta el programa en la imagen y se
+        corrigen arrastrando; la médula sale de los radios guardados o se
+        marca con un clic. Lo corregido queda guardado con la imagen.
+        """
+        if self._img_bgr_original is None:
+            QMessageBox.information(self, "Excentricidad", "Primero abre la imagen de la rodela.")
             return
-
-        rod = res["rodela"]
-        lineas = [f"<b>{n} radios guardados</b>"]
-        if rod.get("forma") == "elipse":
-            lineas.append(
-                f"<b>Forma de la rodela:</b> elipse con excentricidad "
-                f"<b>{rod['excentricidad']:.2f}</b> (0 = círculo) y razón de ejes "
-                f"{rod['razon_ejes']:.2f}; ejes de {rod['eje_mayor_mm']:.1f} × "
-                f"{rod['eje_menor_mm']:.1f} mm.")
-        elif n >= 3:
-            lineas.append("<b>Forma de la rodela:</b> hacen falta al menos cinco "
-                          "radios para ajustar una elipse; la médula se mide "
-                          "respecto de un círculo.")
-        if n >= 3 and np.isfinite(rod.get("medula_relativa", np.nan)):
-            lineas.append(
-                f"<b>Médula:</b> a <b>{rod['medula_relativa']:.2f}</b> del camino "
-                f"entre el centro y el borde (0 = centrada, 1 = en el borde), "
-                f"{rod['medula_mm']:.1f} mm del centro, hacia los "
-                f"{rod['medula_angulo']:.0f}° de la imagen (0° a la derecha, "
-                f"en sentido antihorario).")
-        if res.get("dispersion_medula_mm", 0) > _exc.DISPERSION_MEDULA_MM:
-            lineas.append(
-                f"<span style='color:#c0392b;'>Los radios no parten del mismo "
-                f"punto: sus inicios se separan hasta "
-                f"{res['dispersion_medula_mm']:.1f} mm. Para que la médula sea "
-                f"una sola, mídelos todos desde ella.</span>")
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Excentricidad de la rodela")
-        dlg.resize(820, 640)
-        lay = QVBoxLayout(dlg)
-        lbl = QLabel("<br>".join(lineas))
-        lbl.setWordWrap(True)
-        lbl.setTextFormat(Qt.TextFormat.RichText)
-        lay.addWidget(lbl)
-
-        radios = res["radios"]
-        fila_par = QHBoxLayout()
-        fila_par.addWidget(QLabel("Radios opuestos para el índice (a − b)/(a + b):"))
-        combo_par = QComboBox()
-        pares = [(i, j) for i in range(n) for j in range(i + 1, n)]
-        for i, j in pares:
-            dif = abs((radios[i]["angulo"] - radios[j]["angulo"] + 180) % 360 - 180)
-            combo_par.addItem(f"{radios[i]['nombre']} – {radios[j]['nombre']} ({dif:.0f}°)", (i, j))
-        mejor, _dif = _exc.radios_opuestos(radios)
-        combo_par.setCurrentIndex(pares.index(mejor))
-        fila_par.addWidget(combo_par, 1)
-        lay.addLayout(fila_par)
-
-        grafico = pg.PlotWidget(title="Excentricidad año por año")
-        grafico.addLegend()
-        grafico.showGrid(x=True, y=True, alpha=0.3)
-        grafico.setLabel("bottom", "Año")
-        grafico.setLabel("left", "Índice")
-        _gr.aplicar_a_pyqtgraph(grafico)
-        lay.addWidget(grafico, 1)
-
-        serie = res.get("serie")
-
-        def _dibujar():
-            grafico.clear()
-            if serie is not None and not serie.empty:
-                x = serie.index.to_numpy(dtype=float)
-                if serie["medula_relativa"].notna().any():
-                    grafico.plot(x, serie["medula_relativa"].to_numpy(dtype=float),
-                                 pen=pg.mkPen("#e67e22", width=2),
-                                 name="Médula respecto del anillo (0 centro, 1 borde)")
-                if serie["excentricidad"].notna().any():
-                    grafico.plot(x, serie["excentricidad"].to_numpy(dtype=float),
-                                 pen=pg.mkPen("#2980b9", width=2),
-                                 name="Forma del anillo (excentricidad)")
-            i, j = combo_par.currentData()
-            par = _exc.indice_par(radios[i], radios[j])
-            if not par.empty:
-                xp = par.index.to_numpy(dtype=float)
-                grafico.plot(xp, par["anual"].to_numpy(dtype=float),
-                             pen=pg.mkPen("#7f8c8d", width=1),
-                             name=f"(a − b)/(a + b) anual, {radios[i]['nombre']} − {radios[j]['nombre']}")
-                grafico.plot(xp, par["acumulado"].to_numpy(dtype=float),
-                             pen=pg.mkPen("#27ae60", width=2, style=Qt.PenStyle.DashLine),
-                             name="(a − b)/(a + b) acumulado")
-            grafico.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("#999", width=1)))
-
-        combo_par.currentIndexChanged.connect(lambda _: _dibujar())
-        _dibujar()
-
-        def _exportar():
-            ruta, _ = QFileDialog.getSaveFileName(
-                dlg, "Exportar excentricidad",
-                os.path.join(os.path.dirname(self.ruta_imagen_actual or ""),
-                             f"{self.input_codigo.text().strip() or 'rodela'}_excentricidad.csv"),
-                "CSV (*.csv)", options=QFileDialog.Option.DontUseNativeDialog)
-            if not ruta:
-                return
-            if not ruta.lower().endswith(".csv"):
-                ruta += ".csv"
-            i, j = combo_par.currentData()
-            tabla = serie.copy() if serie is not None else pd.DataFrame()
-            par = _exc.indice_par(radios[i], radios[j]).rename(columns={
-                "anual": f"indice_anual_{radios[i]['nombre']}_{radios[j]['nombre']}",
-                "acumulado": f"indice_acumulado_{radios[i]['nombre']}_{radios[j]['nombre']}"})
-            tabla = tabla.join(par, how="outer") if not tabla.empty else par
-            tabla.index.name = "anio"
-            tabla.round(4).to_csv(ruta)
-            self.label_estado.setText(f"Excentricidad exportada: {os.path.basename(ruta)}")
-
-        fila_bot = QHBoxLayout()
-        btn_exp = QPushButton("💾 Exportar tabla (.csv)")
-        btn_exp.clicked.connect(_exportar)
-        fila_bot.addWidget(btn_exp)
-        btn_fig = QPushButton("🖼 Descargar gráfico")
-        btn_fig.clicked.connect(lambda: _gr.exportar_grafico_con_dialogo(
-            dlg, grafico, nombre_sugerido="excentricidad"))
-        fila_bot.addWidget(btn_fig)
-        fila_bot.addStretch()
-        btn_cerrar = QPushButton("Cerrar")
-        btn_cerrar.clicked.connect(dlg.accept)
-        fila_bot.addWidget(btn_cerrar)
-        lay.addLayout(fila_bot)
+        from dialogo_excentricidad import DialogoExcentricidad
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            dlg = DialogoExcentricidad(
+                self._img_bgr_original, self.vista.pixeles_por_mm,
+                caminos=self.caminos_guardados,
+                estado=getattr(self, "_estado_excentricidad", None),
+                codigo=self.input_codigo.text().strip(),
+                carpeta=os.path.dirname(self.ruta_imagen_actual or ""),
+                parent=self)
+        finally:
+            QApplication.restoreOverrideCursor()
         dlg.exec()
+        self._estado_excentricidad = dlg.estado()
+        self._guardar_estado()
 
     def _editar_camino(self):
         items = self.lista_caminos.selectedItems()
@@ -7414,6 +7304,8 @@ class PestanaImagen(QWidget):
                     "codigo": self.input_codigo.text(),
                 },
             }
+            if getattr(self, "_estado_excentricidad", None):
+                datos["excentricidad"] = self._estado_excentricidad
             _js.guardar_json(self._ruta_json(), datos, indent=None)
         except Exception as exc:
             # Antes solo se atrapaba OSError. Este es el autoguardado del
@@ -7440,6 +7332,7 @@ class PestanaImagen(QWidget):
                 self._dpi_modo = "guardado"
 
             self.caminos_guardados = datos.get("caminos_guardados", {})
+            self._estado_excentricidad = datos.get("excentricidad") or {}
             self.lista_caminos.clear()
             for nombre in self.caminos_guardados:
                 item = QListWidgetItem(nombre)
