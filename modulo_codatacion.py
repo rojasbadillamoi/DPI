@@ -3535,7 +3535,9 @@ def _texto_correccion(delta: int) -> str:
 
 def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                          diagnostico=None, coleccion_std=None,
-                         nombre_serie=None, **kwargs):
+                         nombre_serie=None,
+                         orden_candidatas=_qb.ORDEN_CANDIDATAS_DEFECTO,
+                         **kwargs):
     """Busca correcciones y las reordena según el diagnóstico previo.
 
     La búsqueda por correlación sola puede encabezar con una corrección del
@@ -3690,7 +3692,7 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 informe = _qb.informe_quiebre(
                     s_std, d_ref, max_desfase=10, n_nulo=0,
                     coleccion=coleccion_std,
-                    excluir=nombre_serie)
+                    excluir=nombre_serie, orden=orden_candidatas)
                 # Mismo nulo y mismos argumentos que el informe. Antes la cascada
                 # corría el de la cronología rotada, que no marcaba nada como
                 # confiable, y sus candidatas quedaban siempre al final.
@@ -3748,10 +3750,14 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
 
             # Cada año candidato de la zona entra como una fila propia, con
             # la corrección ya aplicada, para que el usuario pueda probarlos
-            # sin adivinar. Van ordenados por lo estrecho que es ese año en
-            # la cronología, que es donde de verdad aparecen los ausentes.
+            # sin adivinar. Van en el orden que eligió el usuario; el
+            # informe ya los entrega así.
             if informe and informe.get("candidatos") and informe.get("delta"):
-                for a_cand, estrechez in informe["candidatos"]:
+                _n_cand = len(informe["candidatos"])
+                for _det, (a_cand, orden_valor) in zip(
+                        informe.get("candidatos_detalle", [])[:_n_cand],
+                        informe["candidatos"]):
+                    estrechez = float(_det.get("afinidad", 0.0))
                     clave = (int(a_cand), int(informe["delta"]))
                     if clave in vistos:
                         continue
@@ -3779,6 +3785,7 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                         "origen": "zona",
                         "confiable": False,
                         "estrechez": float(estrechez),
+                        "orden_valor": float(orden_valor),
                         "zona": informe.get("zona"),
                         "texto": informe.get("texto"),
                         "tramos": informe.get("tramos"),
@@ -3830,16 +3837,19 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 })
 
             # Primero las confiables, después el resto del quiebre, y al final
-            # Dentro de la zona el orden es POR ESTRECHEZ, no por r. Es el
-            # ranking que se validó: mezclarle la correlación verificada lo
-            # desordena, porque entre años vecinos de la zona la r difiere en
-            # milésimas y esas milésimas son ruido, mientras que lo estrecho
-            # del anillo en la cronología sí informa dónde pudo faltar uno.
+            # Dentro de la zona manda el orden que eligió el usuario, que el
+            # informe ya calculó (`orden_valor`). No se mezcla con la r
+            # verificada de cada corrección: entre años vecinos de la zona esa
+            # r difiere en milésimas. La r del PERFIL de partición, en cambio,
+            # sí localiza: ordenar por ella deja el primer candidato a 3 años
+            # del verdadero (mediana), contra 11 ordenando solo por ancho
+            # (Validacion/orden_candidatas_eval2.py).
             por_quiebre.sort(
                 key=lambda x: (
                     x["confiable"],
                     x.get("origen") == "zona",
-                    (x.get("estrechez", 0.0) if x.get("origen") == "zona"
+                    (x.get("orden_valor", x.get("estrechez", 0.0))
+                     if x.get("origen") == "zona"
                      else x["r_verificada"])),
                 reverse=True)
             claves_q = {(x["anio"], x["delta"]) for x in por_quiebre}
@@ -3958,7 +3968,15 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
             base = sug.get("puntaje", sug.get("delta_r", 0.0))
         return base * (0.5 + cercania) * sug.get("plausibilidad", 1.0)
 
-    coherentes = sorted(coherentes, key=_clave, reverse=True)
+    # Las candidatas de la zona van primero y en el orden que eligió el
+    # usuario: vienen del informe, que ya las ordenó con ese criterio. Antes
+    # todas pasaban por `_clave`, cuya plausibilidad es el ancho, y la tabla
+    # quedaba ordenada por ancho aunque se hubiera pedido otra cosa.
+    zona = [s for s in coherentes if s.get("origen") == "zona"]
+    resto = [s for s in coherentes if s.get("origen") != "zona"]
+    zona.sort(key=lambda s: s.get("orden_valor", s.get("estrechez", 0.0)),
+              reverse=True)
+    coherentes = zona + sorted(resto, key=_clave, reverse=True)
     return coherentes, es_marginal
 
 
@@ -8266,6 +8284,42 @@ class PanelCodatacion(QWidget):
         # ── SECCIÓN COLAPSABLE: Sugerencias ──
         self.sec_sug = SeccionColapsable("💡 Sugerencias", expandida=False)
 
+        # Criterio para ordenar los años de la zona compatible. Se aplica a
+        # las sugerencias que vienen de la zona y a la lista de años del
+        # informe. El de omisión, por ancho, es el que se validó en la 2.5.0.
+        _fila_orden = QHBoxLayout()
+        _fila_orden.addWidget(QLabel("Ordenar candidatas:"))
+        self.combo_orden_candidatas = QComboBox()
+        for _clave, _rot in (
+                ("ancho", "Por ancho (estrechos o anchos primero)"),
+                ("correlacion", "Por correlación"),
+                ("probabilidad", "Por probabilidad (correlación y ancho)"),
+                ("anio", "Por año (de la corteza a la médula)")):
+            self.combo_orden_candidatas.addItem(_rot, _clave)
+        self.combo_orden_candidatas.setToolTip(
+            "Cómo se ordenan los años donde podría estar el anillo que falta\n"
+            "o que sobra, dentro de la zona compatible:\n\n"
+            "• Por ancho: primero los años más estrechos de la cronología si\n"
+            "  falta un anillo, los más anchos si sobra.\n"
+            "• Por correlación: primero el año donde la corrección deja la\n"
+            "  mejor correlación con la referencia.\n"
+            "• Por probabilidad: combina las dos. Con las seis cronologías de\n"
+            "  validación fue el que más veces dejó el año verdadero entre los\n"
+            "  cinco primeros cuando el error está en el tipo de año donde\n"
+            "  ocurre; si el error puede estar en cualquier año, conviene\n"
+            "  ordenar por correlación.\n"
+            "• Por año: de la corteza hacia la médula, para recorrer la\n"
+            "  muestra en orden.")
+        _i = self.combo_orden_candidatas.findData(QSettings("MoiCedrus", "DPI").value(
+            "codatacion/orden_candidatas", _qb.ORDEN_CANDIDATAS_DEFECTO, type=str))
+        self.combo_orden_candidatas.setCurrentIndex(max(_i, 0))
+        self.combo_orden_candidatas.currentIndexChanged.connect(
+            self._cambio_orden_candidatas)
+        _fila_orden.addWidget(self.combo_orden_candidatas, 1)
+        _w_orden = QWidget()
+        _w_orden.setLayout(_fila_orden)
+        self.sec_sug.agregar_widget(_w_orden)
+
         self.lbl_estado_sug = QLabel("")
         self.lbl_estado_sug.setWordWrap(True)
         self.lbl_estado_sug.setTextFormat(Qt.TextFormat.RichText)
@@ -9901,6 +9955,21 @@ class PanelCodatacion(QWidget):
                 return True
         return 0.9 < float(valores.mean()) < 1.1
 
+    def _orden_candidatas(self) -> str:
+        combo = getattr(self, "combo_orden_candidatas", None)
+        return combo.currentData() if combo is not None else _qb.ORDEN_CANDIDATAS_DEFECTO
+
+    def _cambio_orden_candidatas(self, *_):
+        """Guarda el criterio y, si ya hay sugerencias, las vuelve a ordenar.
+
+        Se repite la búsqueda en vez de reordenar la tabla a mano: el orden
+        entra también en el informe y en qué candidatas de la zona se prueban.
+        """
+        QSettings("MoiCedrus", "DPI").setValue(
+            "codatacion/orden_candidatas", self._orden_candidatas())
+        if self._sugerencias and len(self._series_marcadas()) == 2:
+            self.buscar_errores()
+
     def _serie_a_mover(self) -> str | None:
         """Serie que mueven los botones − y +. Nunca una cronología: es la
         referencia contra la que se compara."""
@@ -11025,6 +11094,7 @@ class PanelCodatacion(QWidget):
             transformar_prob=transformar_prob,
             coleccion_std=coleccion_std,
             nombre_serie=self._nombre_problema,
+            orden_candidatas=self._orden_candidatas(),
         )
         self._sugerencias_es_marginal = es_marginal
         self._poblar_tabla(self._sugerencias, es_marginal=es_marginal)
@@ -11323,7 +11393,8 @@ class PanelCodatacion(QWidget):
         if base is None and serie is not None and referencia is not None:
             try:
                 inf = _qb.informe_quiebre(serie, referencia, max_desfase=10,
-                                          n_nulo=0)
+                                          n_nulo=0,
+                                          orden=self._orden_candidatas())
                 if inf.get("texto") and inf.get("zona"):
                     base = {"texto": inf["texto"], "zona": inf["zona"],
                             "tramos": inf.get("tramos"),

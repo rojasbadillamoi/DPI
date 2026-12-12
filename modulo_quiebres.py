@@ -358,10 +358,67 @@ def evaluar_con_nulo(serie_std: pd.Series, crono_std: pd.Series,
     return q
 
 
+# Criterios para ordenar los años de la zona compatible. «ancho» es el que se
+# validó en el artículo de la 2.5.0 y sigue siendo el de omisión.
+ORDENES_CANDIDATAS = {
+    "ancho": "por ancho en la cronología",
+    "correlacion": "por la correlación que deja la corrección",
+    "probabilidad": "por probabilidad (correlación y ancho)",
+    "anio": "por año, de la corteza hacia la médula",
+}
+ORDEN_CANDIDATAS_DEFECTO = "ancho"
+# Cuánto pesa el ancho frente a la correlación en el orden por probabilidad,
+# según el tipo de error. Ajustados con las seis cronologías del artículo,
+# dejando cada vez una fuera (Validacion/orden_candidatas_*.py). El falso pesa
+# la mitad porque «año ancho» es cualquier año sobre la media, la mitad de la
+# cronología, y eso informa poco; «año estrecho» es el cuarto más estrecho.
+#
+# Medido con el error en el tipo de año donde ocurre, el año verdadero queda
+# entre los cinco primeros en el 75 % de los ausentes y el 68 % de los falsos,
+# contra 59 y 64 % ordenando por correlación y 51 y 40 % por ancho. Con el
+# error puesto al azar gana la correlación sola (61 %): el ancho ayuda solo
+# cuando el error está donde la madera lo hace esperable.
+PESO_ANCHO_AUSENTE = 0.10
+PESO_ANCHO_FALSO = 0.05
+
+
+def _probabilidades_zona(r, afinidad, z_max, se, peso_ancho):
+    """Peso relativo de cada año de la zona, para ordenarlos.
+
+    Combina las dos cosas que se saben de cada año candidato:
+      verosimilitud  qué tan compatible es su correlación con la del óptimo.
+                     En escala z de Fisher la correlación tiene error estándar
+                     `se`, así que la verosimilitud relativa es
+                     exp(−½·((z_max − z)/se)²): 1 en el óptimo y 0,61 en el
+                     borde de la zona, que es justo un error estándar.
+      prior          qué tan propio es el año del tipo de error, según su ancho
+                     en la cronología: exp(peso_ancho · afinidad), con la
+                     afinidad en desviaciones estándar (positiva en años
+                     estrechos si falta un anillo, en años anchos si sobra).
+    Con peso_ancho = 0 el orden es el de la correlación; con un peso muy alto,
+    el del ancho.
+
+    Sirve para ORDENAR, no como probabilidad que mostrar: calibrado con la
+    misma validación, en promedio cuadra (dice 19 %, acierta 16 %), pero no
+    discrimina —cuando dice 70 % acierta igual que cuando dice 10 %—, así que
+    un porcentaje en pantalla prometería una precisión que no tiene.
+    """
+    r = np.asarray(r, dtype=float)
+    z = np.arctanh(np.clip(r, -0.999999, 0.999999))
+    log_v = -0.5 * ((z_max - z) / se) ** 2
+    log_p = log_v + float(peso_ancho) * np.asarray(afinidad, dtype=float)
+    log_p -= log_p.max()
+    p = np.exp(log_p)
+    return p / p.sum()
+
+
 def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                      n_candidatos: int = 8, n_nulo: int = 40,
                      coleccion: dict | None = None,
-                     excluir: str | None = None, **kwargs) -> dict:
+                     excluir: str | None = None,
+                     orden: str = ORDEN_CANDIDATAS_DEFECTO,
+                     peso_ancho: float | None = None,
+                     **kwargs) -> dict:
     """Entrega TODO lo que la serie permite afirmar, en vez de un año o nada.
 
     POR QUÉ ESTA FUNCIÓN REEMPLAZA AL CRITERIO BINARIO
@@ -403,8 +460,16 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     Devuelve, además de todo lo de `localizar_quiebre`:
       tramos       los dos tramos con su extensión, n, r y desfase
       zona         (primer año, último año) del intervalo compatible
-      candidatos   [(año, puntaje)] ordenados por probabilidad
+      candidatos   [(año, puntaje)] en el orden pedido; el puntaje es la
+                   afinidad, la r, la probabilidad o el año, según `orden`
+      candidatos_detalle
+                   todos los años de la zona, en ese orden, con su r, índice
+                   en la cronología, afinidad y probabilidad
       texto        frase lista para mostrar en la interfaz
+
+    `orden` elige el criterio (ver ORDENES_CANDIDATAS). El de omisión, por
+    ancho, es el que se validó en la 2.5.0; `peso_ancho` solo cuenta para
+    «probabilidad», y si no se da se usa el del tipo de error.
     """
     # El veredicto NO puede apoyarse en la significancia nominal de los
     # tramos. Esa significancia supone una correlación calculada una sola vez,
@@ -430,6 +495,8 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     q["tramos"] = []
     q["zona"] = None
     q["candidatos"] = []
+    q["candidatos_detalle"] = []
+    q["orden"] = orden if orden in ORDENES_CANDIDATAS else ORDEN_CANDIDATAS_DEFECTO
     q["texto"] = "No hay información suficiente para evaluar el fechado."
     if q.get("anio") is None or not q.get("perfil"):
         return q
@@ -504,8 +571,33 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
         z = float(z_crono.get(a, 0.0))
         afinidad = -z if falta else z
         puntuados.append((int(a), afinidad, float(r)))
-    puntuados.sort(key=lambda t: -t[1])
-    q["candidatos"] = [(a, e) for a, e, _r in puntuados[:n_candidatos]]
+    if peso_ancho is None:
+        peso_ancho = PESO_ANCHO_AUSENTE if falta else PESO_ANCHO_FALSO
+    prob = _probabilidades_zona([p[2] for p in puntuados],
+                                [p[1] for p in puntuados], z_max, se,
+                                peso_ancho)
+    detalle = [{"anio": a, "r": rr, "afinidad": af,
+                "indice": float(c.get(a, np.nan)), "probabilidad": float(pp)}
+               for (a, af, rr), pp in zip(puntuados, prob)]
+    criterio = q["orden"]
+    # Los órdenes son estables: ante un empate queda primero el año más
+    # antiguo, como antes.
+    if criterio == "correlacion":
+        detalle.sort(key=lambda d: -d["r"])
+        puntaje = "r"
+    elif criterio == "probabilidad":
+        detalle.sort(key=lambda d: -d["probabilidad"])
+        puntaje = "probabilidad"
+    elif criterio == "anio":
+        detalle.sort(key=lambda d: -d["anio"])
+        puntaje = "anio"
+    else:
+        detalle.sort(key=lambda d: -d["afinidad"])
+        puntaje = "afinidad"
+    q["candidatos_detalle"] = detalle
+    q["candidatos"] = [(d["anio"], d[puntaje]) for d in detalle[:n_candidatos]]
+    q["se_z"] = float(se)
+    q["z_max"] = float(z_max)
 
     # ── Calificar la correlación antes de afirmar nada ────────────────
     # El informe decía "la correlación es buena" pasara lo que pasara. Con una
@@ -567,6 +659,12 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                   else "hay que ELIMINAR 1 anillo")
     q["accion"] = accion
     anios_txt = ", ".join(str(a) for a, _ in q["candidatos"][:5])
+    if q["orden"] == "ancho":
+        criterio_txt = ("los más estrechos de la cronología primero"
+                        if q["delta"] > 0 else
+                        "los más anchos de la cronología primero")
+    else:
+        criterio_txt = ORDENES_CANDIDATAS[q["orden"]]
     partes = []
     niv_der = niv_izq = 0
     if q["tramos"]:
@@ -650,7 +748,7 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     partes.append(f"Probablemente {signo} {cuantos} anillo(s) entre {a0} y "
                   f"{a1}: {accion} en uno de esos años.")
     if anios_txt:
-        partes.append(f"Años más probables para revisar: {anios_txt}.")
+        partes.append(f"Años para revisar, {criterio_txt}: {anios_txt}.")
     q["texto"] = " ".join(partes)
     return q
 
