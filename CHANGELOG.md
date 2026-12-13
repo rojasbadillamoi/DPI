@@ -13,7 +13,7 @@ capacidad, con **[nuevo]**.
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
 Cinco agregados pedidos desde el uso, una corrección del informe del
-localizador y cuatro cambios que salieron de compararlo con COFECHA 4.04P y
+localizador, otra de la SSS y cuatro cambios que salieron de compararlo con COFECHA 4.04P y
 xDateR. Cambian tres cosas por omisión: las candidatas se ordenan por
 probabilidad, el veredicto del informe usa un umbral sin fuga que además
 mira los segmentos como COFECHA (0.2), y la pestaña COFECHA estandariza las
@@ -241,6 +241,30 @@ especie y canal como el brillo y el contraste.
 
 `A−`, `A+`, `100 %`, `Ctrl++`, `Ctrl+−`, `Ctrl+0` y `Ctrl` + rueda. Cambia el
 tamaño de la letra, así que las columnas siguen alineadas, y queda guardado.
+
+## 0.10 La SSS cuenta los árboles de cada año **[error]**
+
+La SSS sobre árboles necesita saber cuántos árboles hay cada año. DPI lo
+estimaba dividiendo los radios del año por c_eff, el número efectivo de radios
+por árbol, que es un promedio de toda la colección. En los siglos que cubre un
+solo radio por árbol eso cuenta menos árboles de los que hay, y más donde un
+árbol aporta más radios que el promedio. Ahora los cuenta, como `sss()` de
+dplR con los códigos de árbol.
+
+| cronología | SSS ≥ 0,85 desde, antes | ahora |
+|---|---|---|
+| ACI10 | 1500 | 1496 |
+| CCI11 | 1682 | **1718** |
+| CMZ6 | 1826 | 1831 |
+| RRL | 1818 | 1814 |
+| PRL | 1952 | 1952 |
+| LRL | 1984 | 1984 |
+
+Sobre índices de spline de 32 años, como en el artículo. En CCI11 el año se
+corría 36 años hacia el pasado: la SSS daba por utilizable un tramo que no lo
+es. El conteo se guarda con la cronología (`arboles_por_anio`); las guardadas
+con una versión anterior no lo traen, y para ellas DPI sigue usando la
+aproximación hasta que se vuelvan a generar.
 
 ---
 

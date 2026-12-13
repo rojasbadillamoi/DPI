@@ -506,13 +506,18 @@ contra la colección que realmente tienes. Y no se ordenan igual:
 
 | | EPS ≥ 0,85 desde | SSS ≥ 0,85 desde |
 |---|---|---|
-| **QLH** (773–2011) | 798 | **1067** |
-| **COS** (1807–2024) | 1932 | **1908** |
+| **QLH** (773–2011) | 798 | **1100** |
+| **COS** (1807–2024) | 1932 | **1903** |
 
-En QLH son 269 años de diferencia, y en direcciones contrarias entre las dos
+En QLH son 302 años de diferencia, y en direcciones contrarias entre las dos
 colecciones. No puedes sustituir una por la otra. **Para decidir desde qué año
 usar tu cronología, la SSS es la pregunta correcta**, porque pregunta por la
 colección que tienes en la mano.
+
+La SSS se calcula sobre árboles, como `sss()` de dplR con los códigos de
+árbol: cuenta cuántos árboles tienen algún radio medido en cada año y usa el
+Rbar efectivo. Las cronologías guardadas con una versión anterior a la 2.6.0
+no traen ese conteo; DPI lo aproxima hasta que las vuelvas a generar.
 
 ### Curvas de ajuste negativas
 

@@ -772,6 +772,42 @@ def rbar_entre_arboles(series_dict, nombres, min_overlap: int = 10) -> dict:
             "n_pares_wt": len(wt), "n_pares_bt": len(bt)}
 
 
+def arboles_por_anio(series_dict, nombres) -> pd.Series:
+    """Cuántos árboles tienen al menos un radio medido en cada año.
+
+    Es la profundidad que usa la SSS cuando se calcula sobre árboles, como
+    `sss(rwi, ids)` de dplR: `n` es el número de árboles presentes ese año y
+    `N` el total de árboles de la colección.
+
+    Antes DPI dividía los radios de cada año por c_eff, el número efectivo
+    de radios por árbol. c_eff es un promedio de toda la colección y no lo
+    que hay en cada año: en los siglos que cubre un solo radio por árbol
+    contaba menos árboles de los que hay, y al revés donde un mismo árbol
+    aporta más radios que el promedio. En CCI11 eso corría hasta 36 años el
+    año desde el que la SSS supera 0,85.
+
+    Agrupa por árbol igual que `rbar_entre_arboles`, para que N y el Rbar
+    efectivo hablen de los mismos árboles.
+    """
+    origen = {n: series_dict[n].attrs.get("id_archivo", n) for n in nombres
+              if isinstance(series_dict.get(n), (pd.DataFrame, pd.Series))}
+    arbol = agrupar_por_arbol(nombres, origen)
+    cols = {}
+    for n in nombres:
+        v = series_dict.get(n)
+        if v is None:
+            continue
+        col = v["Ancho_mm"] if isinstance(v, pd.DataFrame) else v
+        col = pd.to_numeric(col, errors="coerce").dropna()
+        if len(col):
+            cols[n] = col
+    if not cols:
+        return pd.Series(dtype=int)
+    presente = pd.concat(cols, axis=1).sort_index().notna()
+    por_arbol = presente.T.groupby([arbol[n] for n in presente.columns]).any()
+    return por_arbol.sum(axis=0).astype(int)
+
+
 def calcular_sss(n_por_anio, n_total, rbar):
     """Subsample Signal Strength: cuánta señal conserva cada año.
 
@@ -2785,6 +2821,10 @@ def _construir_cronologia_desde_series(
         "rbar_arboles": rbar_entre_arboles(
             {c.name: c for c in columnas if getattr(c, "name", None)},
             [c.name for c in columnas if getattr(c, "name", None)]),
+        # Árboles presentes AÑO POR AÑO, para la SSS sobre árboles.
+        "arboles_por_anio": arboles_por_anio(
+            {c.name: c for c in columnas if getattr(c, "name", None)},
+            [c.name for c in columnas if getattr(c, "name", None)]),
     }
     return cron, meta
 
@@ -2798,7 +2838,8 @@ def _ruta_metadatos_cronologia(ruta: str) -> str:
 # Campos cuyo diccionario está indexado por AÑO. JSON obliga a que las claves
 # sean texto, así que al releer hay que devolverlas a entero: los consumidores
 # hacen `pd.Series(...)` y luego ordenan y comparan el índice como número.
-_CAMPOS_POR_ANIO = ("sample_depth", "EPS_movil", "Rbar_movil")
+_CAMPOS_POR_ANIO = ("sample_depth", "arboles_por_anio", "EPS_movil",
+                    "Rbar_movil")
 
 
 def _restaurar_claves_anio(meta: dict) -> dict:
@@ -13715,11 +13756,20 @@ class VentanaCronologia(QWidget):
             rb = rb_eff if np.isfinite(rb_eff) else float(
                 meta.get("Rbar", float("nan")))
             n_ref = float(n_arb) if n_arb > 1 else float(n_series or 0)
-            if prof is not None and len(prof) and np.isfinite(rb) and n_ref > 1:
-                prof_s = pd.Series(prof).dropna()
-                # La profundidad se escala de radios a árboles con c_eff
+            arb = meta.get("arboles_por_anio")
+            if n_arb > 1 and arb is not None and len(arb):
+                # Árboles presentes cada año, contados (2.6.0 en adelante)
+                prof_s = pd.Series(arb).dropna().sort_index()
+                prof_arb = np.minimum(prof_s.to_numpy(dtype=float), n_ref)
+            elif prof is not None and len(prof):
+                # Metadatos guardados por una versión anterior, que no traen
+                # los árboles por año: se aproxima con c_eff.
+                prof_s = pd.Series(prof).dropna().sort_index()
                 c_eff = float(info.get("c_eff", 1.0)) or 1.0
                 prof_arb = np.maximum(prof_s.to_numpy(dtype=float) / c_eff, 1.0)
+            else:
+                prof_s = None
+            if prof_s is not None and np.isfinite(rb) and n_ref > 1:
                 vals = calcular_sss(prof_arb, n_ref, rb)
                 sss_s = pd.Series(vals, index=prof_s.index).dropna()
                 ok_s = sss_s[sss_s >= 0.85]
