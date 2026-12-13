@@ -118,7 +118,17 @@ def _curva_cofecha(w: np.ndarray, rigidez) -> np.ndarray:
     El piso queda solo para un spline que cruza cero, donde dividir no tiene
     sentido. Pasa en 3 de 484 series, todas de menos de 60 años, y en ellas no
     se encontró la regla de COFECHA: con el piso, su serie correlaciona entre
-    0,975 y 0,996 con la de COFECHA.
+    0,975 y 0,996 con la de COFECHA. Invirtiendo la estabilización se ve que
+    COFECHA cambia la curva en varios años del final, no solo en el que cruza
+    cero; ni un piso, ni un tope al índice, ni un spline más rígido lo
+    reproducen. Fuera de muestra (40 719 series de 496 sitios con corridas
+    de COFECHA) esas series quedan a 0,015 de su «Corr with Master», el doble
+    que el resto (0,008).
+
+    Lo que más se aparta en esa prueba es otro caso: un spline que no cruza
+    cero pero baja tanto que el índice pasa de 20 en un extremo (5 series
+    únicas, hasta 0,24 de diferencia). Sin piso DPI queda bajo COFECHA y con
+    un tope de 10 queda sobre ella, sin un valor que sirva a todas.
     """
     s = _sp(w, rigidez)
     if not np.all(np.isfinite(s)) or np.any(s <= 0):
@@ -244,7 +254,8 @@ def estandarizar_serie(serie_mm: pd.Series,
 
     El orden spline → AR → logaritmo es el del manual de la DPL (Holmes
     1994); la estabilización de varianza no figura ahí y se dedujo de la
-    maestra que guarda COFECHA 4.04P. Contra la Parte 7 de las corridas
+    maestra que guarda COFECHA 4.04P. Los residuos negativos del AR se llevan
+    a cero antes del logaritmo, como COFECHA. Contra la Parte 7 de las corridas
     reales de las seis cronologías de validación (484 series), la correlación
     con la maestra queda a 0,010 de la de COFECHA (antes 0,037), y a 0,017 en
     las series de 50 años o menos (antes 0,060). Ver
@@ -257,9 +268,15 @@ def estandarizar_serie(serie_mm: pd.Series,
     if aplicar_log:
         media = float(idx.mean())
         c = media / 6.0 if media > 0 else 1e-3
-        idx = pd.Series(
-            np.log(np.maximum(idx.to_numpy(dtype=float) + c, 1e-10)),
-            index=idx.index)
+        # Un residuo del AR puede quedar bajo cero: pasa cuando a un anillo
+        # ancho le sigue uno muy angosto y el modelo esperaba un año alto.
+        # COFECHA lo lleva a cero antes del logaritmo. DPI lo dejaba en
+        # log(1e-10) = −23, un año que por sí solo hundía la correlación: en
+        # PRL017B, 0,15 contra el 0,490 de COFECHA; con el cero, 0,489. Pasa en
+        # 11 de las 484 series de validación y en el 0,9 % de 40 719 series de
+        # otros 496 sitios con corridas reales de COFECHA.
+        x = np.maximum(idx.to_numpy(dtype=float), 0.0)
+        idx = pd.Series(np.log(x + c), index=idx.index)
     return idx, orden
 
 
