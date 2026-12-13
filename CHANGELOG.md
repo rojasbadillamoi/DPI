@@ -98,8 +98,15 @@ y xDateR como comparación):
 Con la misma tasa de falsas alarmas COFECHA detecta el 89 % (al 5 %) y el
 92 % (al 10 %); DPI, el 90 y el 92 %, y además señala el tramo del error en el
 89 % de los casos, contra el 82 % de COFECHA leyendo sus segmentos. En el modo
-crudo del panel, 91 % y 5 %. El nulo tarda lo mismo que antes y se calcula una
-vez por colección: co-datar de nuevo no lo repite.
+crudo del panel, 91 % y 5 %. El nulo se calcula una vez por colección y
+co-datar de nuevo no lo repite: 0,3 s (mediana de las seis cronologías;
+1,1 s con las 168 series de ACI10), menos que el anterior.
+
+En las 48 series bien fechadas de 0.1, 42 quedan ahora sin error y 6 marcan
+uno; con un anillo ausente puesto a propósito, 41 de 48 dan quiebre. Ahí las
+evaluadas son las series más largas de cada sitio, comparadas con una
+cronología armada sin ellas, que en sus primeros años queda con muy pocas
+series: casi todas las marcas caen en esos años.
 
 ## 0.3 Los segmentos de borde de la pestaña COFECHA, como COFECHA **[fidelidad]**
 
