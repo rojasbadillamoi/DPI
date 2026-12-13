@@ -12,8 +12,9 @@ capacidad, con **[nuevo]**.
 
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
-Cinco agregados pedidos desde el uso, una corrección del informe del
-localizador, dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
+Cinco agregados pedidos desde el uso, dos correcciones del panel de
+Co-datación (el informe del localizador y las series que «Buscar errores»
+pisaba), dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
 que se calculaban sobre anchos) y cuatro cambios que salieron de compararlo con
 COFECHA 4.04P y xDateR. Cambian tres cosas por omisión: las candidatas se ordenan por
 probabilidad, el veredicto del informe usa un umbral sin fuga que además
@@ -313,6 +314,23 @@ pasa de 0,430 a 0,276 y la SSS ≥ 0,85, de 1100 a 1220; la tabla del manual y
 sus dos capturas se rehicieron con «Todas», como estaban. Las cronologías
 guardadas antes conservan sus valores hasta que se vuelven a generar; si son
 «raw», el panel lo avisa.
+
+## 0.12 «Buscar errores» pisaba las demás series de la lista **[error]**
+
+Desde la 2.3.0, al buscar errores con una colección cargada, cada serie de la
+lista con más de 30 anillos —salvo la que se evalúa y la referencia— quedaba
+reemplazada por su nombre en el archivo, o por nada si no venía de uno. La
+función que junta las series para el nulo de colección tenía un parámetro con
+el mismo nombre que el diccionario donde anota de qué archivo viene cada serie,
+y escribía ese dato sobre las series. La primera búsqueda salía bien, porque las
+series ya se habían copiado; después el gráfico de series fallaba, exportarlas
+no funcionaba y la búsqueda siguiente se quedaba sin nulo de colección y caía
+al sintético, que deja pasar más falsas alarmas. «Restaurar original» las
+devolvía una por una. Ahora no se tocan, y el nulo sin fuga agrupa por el
+árbol de cada serie (con ACI10: 168 series en 99 árboles).
+
+Las cifras del artículo y de la validación no cambian: esos scripts llaman a
+las funciones de búsqueda con su propia colección y no pasan por el panel.
 
 ---
 

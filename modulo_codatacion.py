@@ -11512,8 +11512,14 @@ class PanelCodatacion(QWidget):
         crudas: dict = {}
         origen: dict = {}
 
-        def _sumar(origen):
-            for n, df in (origen or {}).items():
+        # Ojo: el parámetro NO puede llamarse `origen`, como el dict de arriba.
+        # Hasta la 2.6.0 se llamaba así, y `origen[n] = id_archivo` escribía
+        # en `series_datos`: tras «Buscar errores» cada serie de la lista
+        # quedaba reemplazada por su nombre en el archivo (o por None), el
+        # gráfico fallaba y la búsqueda siguiente se quedaba sin nulo de
+        # colección.
+        def _sumar(fuente):
+            for n, df in (fuente or {}).items():
                 if n in fuera or n in crudas or str(n).startswith("📚"):
                     continue
                 try:
