@@ -520,14 +520,28 @@ def _color_compuesto(s: float) -> str:
 # EPS / RBAR
 # =============================================================================
 
-def calcular_eps_rbar_movil(series_dict, nombres, window=15, paso=1, progreso=None):
-    """EPS y Rbar móvil — versión numpy directa."""
+def calcular_eps_rbar_movil(series_dict, nombres, window=15, paso=1, progreso=None,
+                            indices: dict | None = None):
+    """EPS y Rbar móvil — versión numpy directa.
+
+    `indices` son las series ya estandarizadas ({nombre: Series}), las de
+    `indices_para_estadisticos`. Sin ellas se usan los anchos de
+    `series_dict`, que es lo que hacía DPI antes de 2.6.0 en todos los tipos
+    de cronología: las tendencias de edad de los anchos mueven el Rbar.
+    """
     cols = []
     for n in nombres:
-        if n in series_dict:
+        if indices is not None:
+            if n not in indices:
+                continue
+            s = pd.to_numeric(indices[n], errors="coerce").dropna()
+        elif n in series_dict:
             s = series_dict[n]["Ancho_mm"].dropna()
-            s.name = n
-            cols.append(s)
+        else:
+            continue
+        s = s.copy()
+        s.name = n
+        cols.append(s)
     if len(cols) < 2:
         return pd.DataFrame(columns=["Rbar", "EPS"])
 
@@ -2671,22 +2685,19 @@ def _html_curvas_negativas(meta: dict) -> str:
         </table>"""
 
 
-def _construir_cronologia_desde_series(
+def _series_normalizadas(
     series: dict[str, pd.DataFrame],
     nombres: list[str],
     tipo_cronologia: str,
     metodo_estandarizacion: str,
-    agregacion: str,
     ventana_mm: int | None = None,
     aplicar_log: bool = False,
     metodo_alterno: str | None = None,
     series_alternas: list | None = None,
     metodos_por_serie: dict | None = None,
     arstan: dict | None = None,
-) -> tuple[pd.DataFrame, dict]:
-    if not nombres:
-        raise ValueError("No hay series seleccionadas.")
-
+) -> list[pd.Series]:
+    """Cada serie llevada al tipo de cronología pedido, con su nombre."""
     alternas = set(series_alternas or [])
     # Orden AR agrupado para la cronología residual, al modo de ARSTAN: un
     # solo orden para todas las series, elegido sobre las autocorrelaciones
@@ -2725,8 +2736,78 @@ def _construir_cronologia_desde_series(
         )
         s_norm.name = nombre
         columnas.append(s_norm)
+    return columnas
+
+
+def indices_para_estadisticos(
+    series: dict[str, pd.DataFrame],
+    nombres: list[str],
+    tipo_cronologia: str,
+    metodo_estandarizacion: str,
+    ventana_mm: int | None = None,
+    aplicar_log: bool = False,
+    metodo_alterno: str | None = None,
+    series_alternas: list | None = None,
+    metodos_por_serie: dict | None = None,
+    arstan: dict | None = None,
+) -> dict[str, pd.Series]:
+    """Las series sobre las que se calculan el Rbar, la EPS y la SSS.
+
+    Siempre índices, nunca anchos. Dos series en milímetros covarían por sus
+    tendencias de edad aunque no compartan señal año a año, y eso mueve el
+    Rbar hacia arriba o hacia abajo según cómo se crucen esas tendencias.
+    Con el tipo «raw» la cronología se arma con los anchos, pero estos
+    estadísticos salen de los índices standard del método elegido (sin
+    logaritmo); con «standard» y «residual», de las mismas series que forman
+    la cronología.
+
+    Antes de 2.6.0 el tipo «raw» los calculaba sobre los anchos, y la EPS y
+    el Rbar móviles de TODOS los tipos también: en las seis cronologías de
+    validación el año desde el que la EPS móvil supera 0,85 se corría hasta
+    25 años.
+    """
+    tipo = (tipo_cronologia or "raw").lower()
+    if tipo == "raw":
+        tipo, aplicar_log = "standard", False
+    cols = _series_normalizadas(
+        series, nombres, tipo, metodo_estandarizacion, ventana_mm=ventana_mm,
+        aplicar_log=aplicar_log, metodo_alterno=metodo_alterno,
+        series_alternas=series_alternas, metodos_por_serie=metodos_por_serie,
+        arstan=arstan)
+    return {c.name: c for c in cols if getattr(c, "name", None)}
+
+
+def _construir_cronologia_desde_series(
+    series: dict[str, pd.DataFrame],
+    nombres: list[str],
+    tipo_cronologia: str,
+    metodo_estandarizacion: str,
+    agregacion: str,
+    ventana_mm: int | None = None,
+    aplicar_log: bool = False,
+    metodo_alterno: str | None = None,
+    series_alternas: list | None = None,
+    metodos_por_serie: dict | None = None,
+    arstan: dict | None = None,
+) -> tuple[pd.DataFrame, dict]:
+    if not nombres:
+        raise ValueError("No hay series seleccionadas.")
+
+    opciones = dict(ventana_mm=ventana_mm, aplicar_log=aplicar_log,
+                    metodo_alterno=metodo_alterno,
+                    series_alternas=series_alternas,
+                    metodos_por_serie=metodos_por_serie, arstan=arstan)
+    columnas = _series_normalizadas(series, nombres, tipo_cronologia,
+                                    metodo_estandarizacion, **opciones)
     if not columnas:
         raise ValueError("No hay datos válidos para construir la cronología.")
+    # Rbar, EPS y SSS sobre índices aunque la cronología sea de anchos.
+    if (tipo_cronologia or "raw").lower() == "raw":
+        estad = list(indices_para_estadisticos(
+            series, nombres, "raw", metodo_estandarizacion,
+            **opciones).values())
+    else:
+        estad = [c for c in columnas if getattr(c, "name", None)]
 
     df = pd.concat(columnas, axis=1).sort_index()
     if df.empty:
@@ -2758,14 +2839,16 @@ def _construir_cronologia_desde_series(
     # series brutas covaríen fuertemente a largo plazo. ARSTAN computa
     # su "all possible series rbar" sobre las series DETRENDADAS, que
     # es lo correcto: queremos la señal común año-a-año, no las
-    # tendencias compartidas. Acá usamos el `df` de series detrendadas
-    # que ya construimos arriba.
+    # tendencias compartidas. Acá usamos las series detrendadas que ya
+    # construimos arriba (`estad`).
     # Rbar global vectorizado. Antes se recorrían todos los pares en bucles
     # de Python con pandas (.dropna/.intersection/.loc por par): con 169
     # series son 14.196 pares y era el mayor costo al generar la cronología.
     # Ahora la matriz de correlaciones se calcula de una sola vez con
     # álgebra matricial, respetando NaN y el mínimo de 10 años en común.
-    M = df.to_numpy(dtype=float)
+    # Con el tipo «raw», `estad` son los índices standard, no los anchos de
+    # `df` (ver `indices_para_estadisticos`).
+    M = pd.concat(estad, axis=1).sort_index().to_numpy(dtype=float)
     valido = ~np.isnan(M)
     Z = np.where(valido, M, 0.0)
     V = valido.astype(float)
@@ -2819,12 +2902,13 @@ def _construir_cronologia_desde_series(
         # covarían por sus tendencias de edad aunque no compartan señal
         # climática, y eso infla el Rbar dentro y entre árboles por igual.
         "rbar_arboles": rbar_entre_arboles(
-            {c.name: c for c in columnas if getattr(c, "name", None)},
-            [c.name for c in columnas if getattr(c, "name", None)]),
+            {c.name: c for c in estad}, [c.name for c in estad]),
         # Árboles presentes AÑO POR AÑO, para la SSS sobre árboles.
         "arboles_por_anio": arboles_por_anio(
-            {c.name: c for c in columnas if getattr(c, "name", None)},
-            [c.name for c in columnas if getattr(c, "name", None)]),
+            {c.name: c for c in estad}, [c.name for c in estad]),
+        # Qué series dieron el Rbar, la EPS y la SSS: con «raw», los índices
+        # standard del método elegido.
+        "estadisticos_sobre": "standard" if tipo == "raw" else tipo,
     }
     return cron, meta
 
@@ -9247,6 +9331,8 @@ class PanelCodatacion(QWidget):
                 series, nombres, window=15,
                 paso=max(1, len(df_crono) // 200),
                 progreso=_cb_progreso,
+                indices=indices_para_estadisticos(
+                    series, nombres, "residual", "spline"),
             )
             if not eps_df.empty:
                 meta["EPS_movil"] = eps_df["EPS"].dropna().to_dict()
@@ -12715,25 +12801,27 @@ class VentanaCronologia(QWidget):
         self._on_tipo_cronologia_cambiado(self.combo_tipo.currentText())
 
     def _on_tipo_cronologia_cambiado(self, tipo: str):
-        """Habilita/deshabilita el combo de estandarización según el tipo.
+        """Ajusta los controles de estandarización según el tipo.
 
-        Cuando tipo='raw' la estandarización no aplica (la serie se devuelve
-        tal cual sin detrending), así que el combo se deshabilita visualmente
-        para que el usuario sepa que no tiene efecto.
+        Con tipo='raw' la cronología se arma con los anchos, pero el Rbar, la
+        EPS y la SSS se calculan sobre los índices del método elegido (ver
+        `indices_para_estadisticos`), así que el método sigue habilitado y
+        su ayuda lo dice. El logaritmo sí queda fuera: esos índices van sin él.
         """
         if not hasattr(self, "combo_metodo"):
             return
         es_raw = (tipo or "").lower() == "raw"
-        self.combo_metodo.setEnabled(not es_raw)
+        self.combo_metodo.setEnabled(True)
         if hasattr(self, "spin_ventana_mm"):
-            # También deshabilitar el spinbox de ventana si tipo=raw
-            self.spin_ventana_mm.setEnabled(not es_raw)
+            self.spin_ventana_mm.setEnabled(True)
         if hasattr(self, "chk_log_crono"):
             # El log no aplica a 'raw' (no hay índice que transformar)
             self.chk_log_crono.setEnabled(not es_raw)
         if es_raw:
             self.combo_metodo.setToolTip(
-                "No aplica con tipo='raw' — la serie se usa sin estandarización."
+                "Con tipo='raw' la cronología usa los anchos sin estandarizar;\n"
+                "este método solo se usa para el Rbar, la EPS y la SSS, que\n"
+                "siempre se calculan sobre índices."
             )
         else:
             self.combo_metodo.setToolTip("")
@@ -13231,9 +13319,25 @@ class VentanaCronologia(QWidget):
         ventana_eps = self.spin_ventana_eps.value()
         paso_eps = self.spin_paso_eps.value()
 
+        # Sobre los mismos índices que el Rbar y la EPS del panel: los del
+        # tipo cuya información se guarda (el último si se generaron todos).
+        tipo_meta = list(resultados.keys())[-1]
+        try:
+            idx_estad = indices_para_estadisticos(
+                self._series_cronologia, nombres, tipo_meta, metodo,
+                ventana_mm=(self.spin_ventana_mm.value()
+                            if metodo == "media_movil" else None),
+                aplicar_log=aplicar_log,
+                metodo_alterno=self._metodo_alterno,
+                series_alternas=self._series_alternas,
+                metodos_por_serie=self._metodos_por_serie,
+                arstan=self._arstan_ops)
+        except Exception as exc:
+            logger.warning("Índices para la EPS móvil: %s", exc)
+            idx_estad = None
         eps_df = calcular_eps_rbar_movil(
             self._series_cronologia, nombres, window=ventana_eps,
-            paso=paso_eps, progreso=_cb_progreso,
+            paso=paso_eps, progreso=_cb_progreso, indices=idx_estad,
         )
         self.eps_movil = eps_df
 
@@ -13791,6 +13895,20 @@ class VentanaCronologia(QWidget):
 
         # ── Señal común ──
         rbar = float(meta.get("Rbar", float("nan")))
+        # Con «raw» el Rbar, la EPS y la SSS salen de los índices standard; las
+        # cronologías raw guardadas antes de 2.6.0 los traen de los anchos.
+        nota_estad = ""
+        if (meta.get("tipo_cronologia") or "").lower() == "raw":
+            if meta.get("estadisticos_sobre") == "standard":
+                nota_estad = (
+                    f" <span style='color:{color_secundario()};'>(sobre índices "
+                    f"{_esc_html(str(meta.get('metodo_estandarizacion', '')))}, "
+                    f"no sobre los anchos)</span>")
+            else:
+                nota_estad = (
+                    f" <span style='color:{color_secundario()};'>(calculada con "
+                    f"una versión anterior sobre los anchos: vuelve a generarla)"
+                    f"</span>")
         eps = float(meta.get("EPS", float("nan")))
         n_eff = meta.get("sample_depth_mean") or n_series or 0
         if np.isfinite(rbar) and rbar < 1.0 and n_eff:
@@ -13833,7 +13951,7 @@ class VentanaCronologia(QWidget):
         &nbsp;<span style='color:{color_secundario()};'>(señal conservada respecto de la
         colección completa)</span><br>
         <br>
-        <b>Señal común</b><br>
+        <b>Señal común</b>{nota_estad}<br>
         Rbar (inter-series): <b>{f(rbar)}</b><br>
         EPS: <b>{f(eps)}</b><br>
         SNR (señal/ruido): {f(snr, 2)}<br>

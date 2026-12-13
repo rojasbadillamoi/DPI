@@ -461,6 +461,12 @@ Seleccionas las series de la izquierda, eliges tipo, estandarización y
 agregación, y `⚙ Generar cronología`. Salen las tres curvas —raw, standard,
 residual— y la EPS móvil sobre el mismo gráfico.
 
+El Rbar, la EPS y la SSS se calculan siempre sobre índices, nunca sobre los
+anchos: con el tipo raw la cronología es de anchos, pero esos números salen de
+los índices del método de estandarización que elijas, y el panel lo indica. Dos
+series en milímetros covarían por sus tendencias de edad aunque no compartan
+señal año a año.
+
 ![Pestaña Cronología con una cronología de 1239 años](manual/10-cronologia-qlh.png)
 
 Arriba van **Cofechada por** y **Última revisión**. El nombre queda guardado
@@ -485,13 +491,14 @@ nunca se miran:
 
 Dos radios del mismo árbol comparten el individuo, no solo el sitio. Contarlos
 como réplica independiente infla el Rbar, la EPS y la SSS. Por eso DPI informa
-tres números y no uno:
+tres números y no uno (las dos colecciones de las capturas, con «Todas» y
+exponencial negativa; con «Todas» el panel muestra los de la residual):
 
 | | QLH, 69 series de 46 árboles | COS, 43 series de 29 árboles |
 |---|---|---|
-| entre radios del mismo árbol | 0,815 | 0,580 |
-| **entre árboles** | **0,430** | **0,230** |
-| efectivo | 0,450 | 0,256 |
+| entre radios del mismo árbol | 0,691 | 0,543 |
+| **entre árboles** | **0,325** | **0,226** |
+| efectivo | 0,351 | 0,254 |
 
 El del medio es el honesto. El primero mide cuánto se parece un árbol a sí
 mismo, que siempre es mucho, y es el que infla todo lo demás si lo usas sin
@@ -506,10 +513,10 @@ contra la colección que realmente tienes. Y no se ordenan igual:
 
 | | EPS ≥ 0,85 desde | SSS ≥ 0,85 desde |
 |---|---|---|
-| **QLH** (773–2011) | 798 | **1100** |
+| **QLH** (773–2011) | 798 | **1202** |
 | **COS** (1807–2024) | 1932 | **1903** |
 
-En QLH son 302 años de diferencia, y en direcciones contrarias entre las dos
+En QLH son 404 años de diferencia, y en direcciones contrarias entre las dos
 colecciones. No puedes sustituir una por la otra. **Para decidir desde qué año
 usar tu cronología, la SSS es la pregunta correcta**, porque pregunta por la
 colección que tienes en la mano.
