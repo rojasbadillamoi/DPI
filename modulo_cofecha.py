@@ -257,7 +257,7 @@ def estandarizar_serie(serie_mm: pd.Series,
     maestra que guarda COFECHA 4.04P. Los residuos negativos del AR se llevan
     a cero antes del logaritmo, como COFECHA. Contra la Parte 7 de las corridas
     reales de las seis cronologías de validación (484 series), la correlación
-    con la maestra queda a 0,010 de la de COFECHA (antes 0,037), y a 0,017 en
+    con la maestra queda a 0,007 de la de COFECHA (antes 0,037), y a 0,014 en
     las series de 50 años o menos (antes 0,060). Ver
     `Validacion/cofecha_receta.py`.
     """

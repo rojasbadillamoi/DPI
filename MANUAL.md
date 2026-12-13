@@ -448,9 +448,10 @@ tamaño queda guardado.
 el manual de la DPL, no desde el código de COFECHA; un paso que el manual no
 menciona, la estabilización de la varianza, se dedujo de la maestra que guarda
 COFECHA 4.04P. Contra corridas reales de seis cronologías, «Corr con Maestra»
-queda a 0,010 de la de COFECHA en promedio sobre 484 series (0,006 con
+queda a 0,007 de la de COFECHA en promedio sobre 484 series (0,006 con
 segmentos de 50 años), y de los 208 segmentos que marca COFECHA, DPI marca
-193, más 25 que COFECHA no marca. 1600 series en 8,8 segundos, en segundo plano y con
+196, más 14 que COFECHA no marca. La serie maestra de las Partes 3 y 4
+coincide con la que guarda COFECHA. 1600 series en 8,8 segundos, en segundo plano y con
 botón de cancelar.
 
 ---

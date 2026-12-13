@@ -13,8 +13,9 @@ capacidad, con **[nuevo]**.
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
 Cinco agregados pedidos desde el uso, una corrección del informe del
-localizador, otra de la SSS y cuatro cambios que salieron de compararlo con COFECHA 4.04P y
-xDateR. Cambian tres cosas por omisión: las candidatas se ordenan por
+localizador, dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
+que se calculaban sobre anchos) y cuatro cambios que salieron de compararlo con
+COFECHA 4.04P y xDateR. Cambian tres cosas por omisión: las candidatas se ordenan por
 probabilidad, el veredicto del informe usa un umbral sin fuga que además
 mira los segmentos como COFECHA (0.2), y la pestaña COFECHA estandariza las
 series como COFECHA 4.04P, con un paso que faltaba (0.4). La búsqueda misma no cambió: con el
@@ -144,7 +145,7 @@ desvíos respecto de la media se dividen por un spline de 32 años de sus
 valores absolutos y se reescalan. Con ese paso, la maestra de COFECHA se
 reproduce con r > 0,99999 en el 96 % de las series.
 
-Cambian cuatro cosas, y tres revierten decisiones de la sección 1 que se
+Cambian seis cosas, y tres revierten decisiones de la sección 1 que se
 habían tomado sobre 36 series con la transformación incompleta:
 
 - **Estabilización de la varianza**, después del índice y antes del AR. La
@@ -162,25 +163,43 @@ habían tomado sobre 36 series con la transformación incompleta:
   (revierte 1.6). Lo confirma COFECHA mismo: su Parte 7 difiere en 0,019, en
   promedio, de la media de sus propios segmentos de la Parte 5. La media de
   los segmentos sigue en el resultado como `r_segmentos`.
+- **Los residuos negativos del AR se llevan a cero** antes del logaritmo.
+  Un anillo angosto después de uno ancho puede dejar el residuo bajo cero; DPI
+  lo dejaba en log(10⁻¹⁰) = −23, un año aberrante que hundía la correlación.
+  Era la mayor diferencia con COFECHA: PRL017B daba 0,15 contra 0,490, y ahora
+  da 0,489, con los mismos años en su lista de efectos. Pasa en 11 de las 484
+  series y en el 0,9 % de otras 40 719 series de 496 sitios con corridas reales
+  de COFECHA (`Validacion/fuera_de_muestra/`), donde el error baja de 0,0091 a
+  0,0077 y las series que se apartan más de 0,10, de 95 a 37.
+- **La maestra promedia series normalizadas**, cada una a media 0 y
+  desviación 1 antes de promediar, para que una serie más variable no pese
+  más. Lo muestra la maestra que guarda COFECHA de una colección entera: en
+  CCI11 la media de las series normalizadas la reproduce con r = 0,99998, y la
+  media sin normalizar, con 0,998. La maestra que DPI muestra en las Partes 3
+  y 4 queda además en media 0 y desviación 1, y su Parte 3 coincide con la de
+  COFECHA al milésimo. En los 496 sitios el error baja de 0,0077 a 0,0067 y
+  mejoran 439; las series que se apartan más de 0,10 pasan de 37 a 28.
 
 Contra las corridas reales de las seis cronologías
 (`Validacion/cofecha_receta.py`):
 
 | | antes | ahora |
 |---|---|---|
-| error de «Corr con Maestra», 484 series | 0,037 | 0,010 |
-| con segmentos de 20 / 30 / 50 años | 0,095 / 0,059 / 0,026 | 0,018 / 0,022 / 0,006 |
-| series de 50 años o menos | 0,060 | 0,017 |
-| discrepancias en 0,30 / 0,40 | 4 / 16 | 1 / 6 |
-| error por segmento, 3847 de la Parte 5 | 0,044 | 0,012 |
-| segmentos marcados (COFECHA: 208) | 357, 176 en común | 218, 193 en común |
-| intercorrelación de la colección, error | 0,021 | 0,007 |
+| error de «Corr con Maestra», 484 series | 0,037 | 0,0070 |
+| correlación con los valores de COFECHA | 0,845 | 0,993 |
+| con segmentos de 20 / 30 / 50 años | 0,095 / 0,059 / 0,026 | 0,019 / 0,008 / 0,006 |
+| series de 50 años o menos | 0,060 | 0,014 |
+| diferencia mayor | — | 0,078 (CCI025A) |
+| discrepancias en 0,30 / 0,40 | 4 / 16 | 0 / 2 |
+| error por segmento, 3847 de la Parte 5 | 0,044 | 0,009 |
+| segmentos marcados (COFECHA: 208) | 357, 176 en común | 210, 196 en común |
+| intercorrelación de la colección, error | 0,021 | 0,004 |
 
 En 600 pares de series de árboles distintos, cada par corrido en COFECHA, el
-error baja de 0,051 a 0,013. En el benchmark de errores simulados (2454 casos),
-la pestaña toma la misma decisión que COFECHA en el 98,5 % de los casos (antes
-95,5 %) y en el 95,3 % de las series intactas (antes 85,8 %): sus falsos
-positivos bajan de 27 a 18 %, contra el 15 % de COFECHA, con la misma
+error baja de 0,051 a 0,009. En el benchmark de errores simulados (2454 casos),
+la pestaña toma la misma decisión que COFECHA en el 99,2 % de los casos (antes
+95,5 %) y en el 97,6 % de las series intactas (antes 85,8 %): sus falsos
+positivos bajan de 27 a 16 %, contra el 15 % de COFECHA, con la misma
 sensibilidad, 94 %.
 
 Lo que se nota: cambian «Corr con Maestra» y las banderas de las series cortas
@@ -265,6 +284,35 @@ corría 36 años hacia el pasado: la SSS daba por utilizable un tramo que no lo
 es. El conteo se guarda con la cronología (`arboles_por_anio`); las guardadas
 con una versión anterior no lo traen, y para ellas DPI sigue usando la
 aproximación hasta que se vuelvan a generar.
+
+## 0.11 El Rbar, la EPS y la SSS, siempre sobre índices **[error]**
+
+Con el tipo «raw» el Rbar, el Rbar por árbol, la EPS y la SSS se calculaban
+sobre los anchos en milímetros. Y la EPS y el Rbar móviles —los del gráfico, el
+«EPS ≥ 0,85 desde» del panel y el de la ficha de DendroRed— salían de los
+anchos en todos los tipos de cronología. Dos series en milímetros covarían por
+sus tendencias de edad aunque no compartan señal año a año, y según cómo se
+crucen esas tendencias el Rbar sube o baja. Ahora todo sale de índices: los de
+la propia cronología con «standard» y «residual» (con «Todas», los de la
+residual, que es la que muestra el panel); con «raw», los índices standard del
+método elegido, que por eso ya no se desactiva. El panel dice sobre qué índices
+se calcularon (`indices_para_estadisticos`).
+
+| cronología | EPS móvil ≥ 0,85 desde, antes | ahora | Rbar efectivo con «raw», antes | ahora |
+|---|---|---|---|---|
+| ACI10 | 1533 | 1508 | 0,280 | 0,336 |
+| CCI11 | 1495 | 1495 | 0,353 | 0,472 |
+| CMZ6 | 1878 | 1853 (residual 1828) | 0,247 | 0,234 |
+| RRL | 1850 | 1825 | 0,420 | 0,483 |
+| PRL | 1970 | 1970 | 0,489 | 0,469 |
+| LRL | 1988 | 1988 | 0,486 | 0,461 |
+
+Spline de 32 años, ventana de 50 y paso de 25, los valores por omisión. En QLH,
+la colección del manual, el Rbar entre árboles con «raw» y exponencial negativa
+pasa de 0,430 a 0,276 y la SSS ≥ 0,85, de 1100 a 1220; la tabla del manual y
+sus dos capturas se rehicieron con «Todas», como estaban. Las cronologías
+guardadas antes conservan sus valores hasta que se vuelven a generar; si son
+«raw», el panel lo avisa.
 
 ---
 
@@ -723,7 +771,7 @@ Contra las 136 correlaciones por segmento de la Parte 5: el sesgo baja de
 ## 1.6 «Corr with Master» es la media de los segmentos **[fidelidad]**
 
 > Revertido en 2.6.0 (0.4): con la estandarización completa la correlación
-> global queda a 0,010 de COFECHA y la media de segmentos a 0,022.
+> global queda a 0,0070 de COFECHA y la media de segmentos a 0,022.
 
 DPI informaba una correlación global sobre todo el solape; COFECHA promedia
 las correlaciones por segmento.
