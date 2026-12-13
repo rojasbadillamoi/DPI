@@ -280,6 +280,25 @@ def estandarizar_serie(serie_mm: pd.Series,
     return idx, orden
 
 
+def _normalizar_columnas(mat: np.ndarray) -> np.ndarray:
+    """Cada columna (una serie) a media 0 y desviación 1 sobre sus años.
+
+    Es lo que hace COFECHA antes de promediar las series en la maestra.
+    Una columna constante o vacía se deja centrada, sin escalar.
+    """
+    m = np.array(mat, dtype=float)
+    hay = np.isfinite(m)
+    n = hay.sum(axis=0)
+    suma = np.where(hay, m, 0.0).sum(axis=0)
+    media = np.divide(suma, n, out=np.zeros(m.shape[1]), where=n > 0)
+    desv = np.where(hay, m - media, 0.0)
+    var = np.divide((desv ** 2).sum(axis=0), n, out=np.zeros(m.shape[1]),
+                    where=n > 0)
+    sd = np.sqrt(var)
+    sd = np.where(sd > 0, sd, 1.0)
+    return (m - media) / sd
+
+
 def _biweight(mat: np.ndarray, c: float = 9.0) -> np.ndarray:
     """Media biweight robusta por filas (ignora NaN)."""
     n_años = mat.shape[0]
@@ -731,8 +750,19 @@ def analizar_coleccion(series_mm: dict,
     # El error cae a menos de la mitad y el sesgo sistemático desaparece. Así
     # que COFECHA guarda la maestra antes de blanquear, pero correlaciona
     # contra la blanqueada.
-    maestro_obj = _nuc.Maestro(M_idx.valores, robusto=maestro_robusto)
-    maestro_pub = _nuc.Maestro(mas_alineado, robusto=maestro_robusto)
+    #
+    # Las dos promedian series NORMALIZADAS: cada una llevada a media 0 y
+    # desviación 1 sobre sus propios años, para que una serie de crecimiento
+    # más variable no pese más que las otras. Lo muestra la maestra que guarda
+    # COFECHA de una colección entera: en CCI11 la media de las series
+    # normalizadas la reproduce con r = 0,99998 y la media sin normalizar, con
+    # 0,998. En la correlación con la maestra el error baja de 0,0075 a 0,0070
+    # en las 484 series de validación y de 0,0077 a 0,0067 en 40 719 series
+    # de otros 496 sitios con corridas reales (mejoran 439 sitios).
+    maestro_obj = _nuc.Maestro(_normalizar_columnas(M_idx.valores),
+                               robusto=maestro_robusto)
+    maestro_pub = _nuc.Maestro(_normalizar_columnas(mas_alineado),
+                               robusto=maestro_robusto)
 
     # ── 3) Diagnósticos de colección, de una sola vez ──────────────────
     _avisar(0.42, "Buscando valores atípicos…")
@@ -890,8 +920,12 @@ def analizar_coleccion(series_mm: dict,
     # del .rwl para encontrarla siempre en la misma posición del informe.
     # Ordenar alfabéticamente rompía ese flujo de trabajo.
 
-    # La maestra que se publica es la SIN AR, que es la que guarda COFECHA
+    # La maestra que se publica es la SIN AR, que es la que guarda COFECHA,
+    # y en su escala: media 0 y desviación 1, como la Parte 3 y la opción 6.
     maestro_total = pd.Series(maestro_pub.valores, index=anios_idx).dropna()
+    if maestro_total.size > 1 and float(maestro_total.std(ddof=0)) > 0:
+        maestro_total = ((maestro_total - float(maestro_total.mean()))
+                         / float(maestro_total.std(ddof=0)))
     prof = pd.Series(np.isfinite(mas_alineado).sum(axis=1), index=anios_idx)
     anios = [r["primer_anio"] for r in resultados] + \
             [r["ultimo_anio"] for r in resultados]
