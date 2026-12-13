@@ -420,16 +420,21 @@ def tramos_de_serie(anios: np.ndarray, hay: np.ndarray, grilla: list,
     pestaña marcaba con B series bien fechadas: el 38 % en el benchmark,
     contra el 13 % de COFECHA.
 
-    `hay` marca los años con dato de la serie, y con él se cuenta el solape
-    de cada columna. `borde`, si se da, marca los años que se pueden
-    contrastar (serie y maestro presentes) y fija los extremos; si no, se
-    usan los de `hay`.
+    `hay` marca los años con dato de la serie. `borde`, si se da, marca los
+    años que se pueden contrastar (serie y maestro presentes): con ellos se
+    cuenta el solape de cada columna y se fijan los extremos. Una serie que
+    empieza antes que todas las demás no tiene maestro en esos años, y
+    COFECHA no evalúa las columnas que solo cubren esos años.
+
+    Si la serie cabe en un solo segmento, el primero y el último quedan
+    iguales y COFECHA cuenta uno: acá también.
     """
-    pos = np.flatnonzero(hay if borde is None else borde)
+    util = hay if borde is None else borde
+    pos = np.flatnonzero(util)
     if pos.size == 0:
         return []
     p0, p1 = int(pos[0]), int(pos[-1]) + 1
-    cuenta = np.concatenate([[0], np.cumsum(hay.astype(int))])
+    cuenta = np.concatenate([[0], np.cumsum(util.astype(int))])
     evaluables = []
     for ini, fin in grilla:
         a = int(np.searchsorted(anios, ini, side="left"))
@@ -443,4 +448,9 @@ def tramos_de_serie(anios: np.ndarray, hay: np.ndarray, grilla: list,
     evaluables[0][3] = min(p0 + largo, p1)
     evaluables[-1][3] = p1
     evaluables[-1][2] = max(p1 - largo, p0)
-    return [tuple(t) for t in evaluables]
+    salida = []
+    for t_ in evaluables:
+        if salida and (t_[2], t_[3]) == (salida[-1][2], salida[-1][3]):
+            continue
+        salida.append(tuple(t_))
+    return salida

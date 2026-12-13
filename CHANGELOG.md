@@ -115,6 +115,15 @@ segmentos de 20 y 30 años y viene de la estandarización de series cortas, la
 misma que ya documenta la validación contra COFECHA. La Parte 6 muestra los
 años con que se calculó cada segmento.
 
+Con eso salieron dos detalles más de cómo cuenta COFECHA sus segmentos. Una
+serie que cabe en un solo segmento tiene uno, no dos iguales. Y el solape de
+cada columna se cuenta en los años que se pueden contrastar con la maestra,
+no en los años medidos: una serie que empieza antes que todas las demás no se
+evalúa en esos años. El número de segmentos de cada serie coincide ahora con
+el de COFECHA en las 484 series de las seis cronologías de validación (antes,
+478). La correlación con la maestra, que DPI informa como el promedio de sus
+segmentos, sigue a 0,026 de la de COFECHA con segmentos de 50 años.
+
 ## 0.4 El localizador de quiebres, siete veces más rápido
 
 La búsqueda de la partición recorría años y desfases con dos bucles de Python.

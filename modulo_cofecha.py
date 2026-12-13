@@ -275,6 +275,8 @@ def correlaciones_segmento(serie: pd.Series, maestro: pd.Series,
             lo, hi = max(fin - largo + 1, ini), fin
             if j_ == 0:
                 lo = ini
+        if segmentos and (segmentos[-1]["anio_ini"], segmentos[-1]["anio_fin"]) == (lo, hi):
+            continue                 # serie de un solo segmento: COFECHA cuenta uno
         m = (ys >= lo) & (ys <= hi)
         res = {"inicio": int(inicio), "fin": int(f_seg),
                "anio_ini": int(lo), "anio_fin": int(hi)}
