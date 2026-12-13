@@ -165,6 +165,18 @@ class PestanaCofecha(QWidget):
         form.addRow("Avance:", self.spin_avance)
         self.spin_segmento.valueChanged.connect(
             lambda v: self.spin_avance.setValue(max(5, v // 2)))
+        # El largo se recuerda: el informe de co-datación lo usa para su
+        # alarma por segmentos (ver `_largo_segmento_cofecha`).
+        try:
+            _l = QSettings("MoiCedrus", "DPI").value(
+                "cofecha/largo_segmento", 50, type=int)
+            if 10 <= int(_l) <= 200 and int(_l) != 50:
+                self.spin_segmento.setValue(int(_l))
+        except Exception:
+            pass
+        self.spin_segmento.valueChanged.connect(
+            lambda v: QSettings("MoiCedrus", "DPI").setValue(
+                "cofecha/largo_segmento", int(v)))
 
         self.chk_log = QCheckBox("Transformar a logaritmos")
         self.chk_log.setChecked(True)

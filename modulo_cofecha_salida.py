@@ -550,7 +550,11 @@ def _parte6(res: dict, fecha: str) -> list[str]:
                     celdas.append(f"{_f3(rsd[d], 2)}{marca}")
                 # La columna "Alta" lleva el desfase sin signo cuando es cero:
                 # un "+0" no significa nada y confunde con un desfase real.
-                L.append(f"    {x['inicio']:4d} {x['fin']:4d}   {mejor:4d}   "
+                # Años con que se calculó el segmento: en el primero y el
+                # último de la serie no son los de la columna (Parte 5), son
+                # los del borde de la serie, como en la Parte 6 de COFECHA.
+                L.append(f"    {x.get('anio_ini', x['inicio']):4d} "
+                         f"{x.get('anio_fin', x['fin']):4d}   {mejor:4d}   "
                          + "".join(celdas))
             L.append("")
 

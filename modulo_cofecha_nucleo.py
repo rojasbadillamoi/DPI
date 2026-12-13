@@ -396,3 +396,51 @@ def r_de_sumas(*bloques):
         return float("nan"), int(n)
     r = (sxy - sx * sy / n) / np.sqrt(vx * vy)
     return (float(r) if np.isfinite(r) else float("nan")), int(n)
+
+
+def tramos_de_serie(anios: np.ndarray, hay: np.ndarray, grilla: list,
+                    largo: int, minimo: int, borde: np.ndarray | None = None):
+    """Segmentos que COFECHA evalúa en UNA serie: [(ini, fin, a, b)].
+
+    (ini, fin) es la columna de la grilla común, la que encabeza la tabla de
+    la Parte 5; [a, b) son las posiciones del arreglo alineado con que se
+    calcula la correlación.
+
+    Una columna se evalúa si la serie tiene en ella al menos `minimo` años
+    (`solape_minimo`). Las interiores se calculan sobre la columna tal cual.
+    La PRIMERA y la ÚLTIMA no: COFECHA las corre hasta el borde de la serie y
+    les da el largo completo. Una serie de 1551 a 2018 con segmentos de 50
+    años, que llena desde la columna 1550-1599, se evalúa en 1551-1600, y su
+    última columna, 1975-2024, en 1969-2018. Así aparece en la Parte 6 de
+    COFECHA 4.04P en los 2454 casos del benchmark de 2026, sin excepción.
+
+    Antes DPI calculaba esos dos segmentos solo con los años de la serie que
+    caían dentro de la columna, a veces 26 de 50. Con tan pocos años la
+    correlación en algún otro desfase supera por azar a la fechada, y la
+    pestaña marcaba con B series bien fechadas: el 38 % en el benchmark,
+    contra el 13 % de COFECHA.
+
+    `hay` marca los años con dato de la serie, y con él se cuenta el solape
+    de cada columna. `borde`, si se da, marca los años que se pueden
+    contrastar (serie y maestro presentes) y fija los extremos; si no, se
+    usan los de `hay`.
+    """
+    pos = np.flatnonzero(hay if borde is None else borde)
+    if pos.size == 0:
+        return []
+    p0, p1 = int(pos[0]), int(pos[-1]) + 1
+    cuenta = np.concatenate([[0], np.cumsum(hay.astype(int))])
+    evaluables = []
+    for ini, fin in grilla:
+        a = int(np.searchsorted(anios, ini, side="left"))
+        b = int(np.searchsorted(anios, fin, side="right"))
+        if b > a and cuenta[b] - cuenta[a] >= minimo:
+            evaluables.append([int(ini), int(fin), a, b])
+    if not evaluables:
+        return []
+    largo = int(largo)
+    evaluables[0][2] = p0
+    evaluables[0][3] = min(p0 + largo, p1)
+    evaluables[-1][3] = p1
+    evaluables[-1][2] = max(p1 - largo, p0)
+    return [tuple(t) for t in evaluables]

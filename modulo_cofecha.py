@@ -261,38 +261,50 @@ def correlaciones_segmento(serie: pd.Series, maestro: pd.Series,
     if grilla is None:
         grilla = grilla_segmentos(ini, fin, largo_segmento, avance)
     segmentos = []
-    for inicio, f_seg in grilla:
-        # La serie solo participa de los segmentos que alcanza a cubrir
-        m = (ys >= inicio) & (ys <= f_seg)
-        if m.sum() >= minimo:
-            res = {"inicio": int(inicio), "fin": int(f_seg)}
-            rs = {}
-            for sh in range(-max_desfase, max_desfase + 1):
-                com, ia, ib = np.intersect1d(ys[m] + sh, ym,
-                                             assume_unique=True,
-                                             return_indices=True)
-                if len(com) < minimo:
-                    continue
-                val = _r(vs[m][ia], vm[ib])
-                if np.isfinite(val):
-                    rs[sh] = (val, len(com))
-            res["rs_por_desfase"] = {k: v[0] for k, v in rs.items()}
-            if 0 in rs:
-                r0, n0 = rs[0]
-                res["r"] = r0
-                res["n"] = n0
-                crit = nivel_critico(n0, alfa)
-                res["critico"] = crit
-                mejor_sh = max(rs, key=lambda k: rs[k][0])
-                res["mejor_desfase"] = int(mejor_sh)
-                res["mejor_r"] = rs[mejor_sh][0]
-                bandera = ""
-                if mejor_sh != 0 and rs[mejor_sh][0] > r0:
-                    bandera = "B"
-                elif np.isfinite(crit) and r0 < crit:
-                    bandera = "A"
-                res["bandera"] = bandera
-                segmentos.append(res)
+    # La serie solo participa de los segmentos que alcanza a cubrir. El
+    # primero y el último se corren hasta el borde de la serie con el largo
+    # completo, como hace COFECHA (ver `_nuc.tramos_de_serie`).
+    evaluados = [(i_, f_) for i_, f_ in grilla
+                 if ((ys >= i_) & (ys <= f_)).sum() >= minimo]
+    largo = int(largo_segmento)
+    for j_, (inicio, f_seg) in enumerate(evaluados):
+        lo, hi = inicio, f_seg
+        if j_ == 0:
+            lo, hi = ini, min(ini + largo - 1, fin)
+        if j_ == len(evaluados) - 1:
+            lo, hi = max(fin - largo + 1, ini), fin
+            if j_ == 0:
+                lo = ini
+        m = (ys >= lo) & (ys <= hi)
+        res = {"inicio": int(inicio), "fin": int(f_seg),
+               "anio_ini": int(lo), "anio_fin": int(hi)}
+        rs = {}
+        for sh in range(-max_desfase, max_desfase + 1):
+            com, ia, ib = np.intersect1d(ys[m] + sh, ym,
+                                         assume_unique=True,
+                                         return_indices=True)
+            if len(com) < minimo:
+                continue
+            val = _r(vs[m][ia], vm[ib])
+            if np.isfinite(val):
+                rs[sh] = (val, len(com))
+        res["rs_por_desfase"] = {k: v[0] for k, v in rs.items()}
+        if 0 in rs:
+            r0, n0 = rs[0]
+            res["r"] = r0
+            res["n"] = n0
+            crit = nivel_critico(n0, alfa)
+            res["critico"] = crit
+            mejor_sh = max(rs, key=lambda k: rs[k][0])
+            res["mejor_desfase"] = int(mejor_sh)
+            res["mejor_r"] = rs[mejor_sh][0]
+            bandera = ""
+            if mejor_sh != 0 and rs[mejor_sh][0] > r0:
+                bandera = "B"
+            elif np.isfinite(crit) and r0 < crit:
+                bandera = "A"
+            res["bandera"] = bandera
+            segmentos.append(res)
     return segmentos
 
 
@@ -590,8 +602,6 @@ def analizar_coleccion(series_mm: dict,
     # Grilla global de segmentos, común a toda la colección
     grilla = grilla_segmentos(int(M_cruda.anios[0]), int(M_cruda.anios[-1]),
                               largo_segmento, avance)
-    tramos_idx = [(_indices_segmento(anios_idx, a, b), (a, b))
-                  for a, b in grilla]
     minimo = solape_minimo(largo_segmento, avance)
     desfases = list(range(-max_desfase, max_desfase + 1))
 
@@ -615,9 +625,13 @@ def analizar_coleccion(series_mm: dict,
 
         # ── Segmentos ───────────────────────────────────────────────
         segs = []
-        for (a, b), (anio_ini, anio_fin) in tramos_idx:
-            if b - a <= 0 or hay[a:b].sum() < minimo:
-                continue
+        # El borde de cada serie es su primer y último año contrastables; la
+        # primera y la última columna se corren hasta ahí con el largo
+        # completo, como COFECHA (ver `_nuc.tramos_de_serie`).
+        contrastable = hay & np.isfinite(_maestro_desplazado(maestro, 0))
+        for anio_ini, anio_fin, a, b in _nuc.tramos_de_serie(
+                anios_idx, hay, grilla, largo_segmento, minimo,
+                borde=contrastable):
             r0, n0 = acum[0].r(a, b)
             if not np.isfinite(r0):
                 continue
@@ -637,6 +651,7 @@ def analizar_coleccion(series_mm: dict,
                 bandera = "A"
             segs.append({
                 "inicio": int(anio_ini), "fin": int(anio_fin),
+                "anio_ini": int(anios_idx[a]), "anio_fin": int(anios_idx[b - 1]),
                 "r": float(rs[0]), "n": int(n0), "critico": float(crit),
                 "mejor_desfase": int(mejor_sh),
                 "mejor_r": float(rs[mejor_sh]),
@@ -651,10 +666,10 @@ def analizar_coleccion(series_mm: dict,
         for sg in segs:
             if not sg.get("bandera"):
                 continue
-            a, b = _indices_segmento(anios_idx, sg["inicio"], sg["fin"])
+            a, b = _indices_segmento(anios_idx, sg["anio_ini"], sg["anio_fin"])
             ps, es, rs_ = _nuc.r_quitando_cada_punto(col[a:b], y0[a:b])
             bj, sb = _extremos(anios_idx[a:b], ps, es)
-            b_segmentos.append({"inicio": sg["inicio"], "fin": sg["fin"],
+            b_segmentos.append({"inicio": sg["anio_ini"], "fin": sg["anio_fin"],
                                 "bajan": bj, "suben": sb, "r": rs_})
 
         # ── Correlación con la maestra ──────────────────────────────

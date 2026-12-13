@@ -3539,8 +3539,13 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                          diagnostico=None, coleccion_std=None,
                          nombre_serie=None,
                          orden_candidatas=_qb.ORDEN_CANDIDATAS_DEFECTO,
-                         **kwargs):
+                         arboles_nulo=None, largo_segmento=50, salida=None,
+                         indices_nulo=None, **kwargs):
     """Busca correcciones y las reordena según el diagnóstico previo.
+
+    `arboles_nulo` ({serie: árbol}), `indices_nulo` y `largo_segmento` van
+    al nulo sin fuga del informe. Si se da `salida` (un dict), queda en salida["informe"] el
+    informe de quiebre completo, para la pestaña Informe.
 
     La búsqueda por correlación sola puede encabezar con una corrección del
     signo equivocado (por ejemplo, quitar un anillo cuando lo que falta es
@@ -3695,13 +3700,21 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 informe = _qb.informe_quiebre(
                     s_std, d_ref, max_desfase=10, n_nulo=0,
                     coleccion=coleccion_std,
-                    excluir=nombre_serie, orden=orden_candidatas)
+                    excluir=nombre_serie, orden=orden_candidatas,
+                    arboles=arboles_nulo, largo_segmento=largo_segmento,
+                    indices=indices_nulo)
+                if salida is not None:
+                    salida["informe"] = informe
                 # Mismo nulo y mismos argumentos que el informe. Antes la cascada
                 # corría el de la cronología rotada, que no marcaba nada como
                 # confiable, y sus candidatas quedaban siempre al final.
+                # El nulo sin fuga queda en memoria tras el informe: acá no se
+                # vuelve a calcular.
                 quiebres = _qb.mapa_de_quiebres(
                     s_std, d_ref, max_desfase=10, max_quiebres=3, n_nulo=0,
-                    coleccion=coleccion_std, excluir=nombre_serie)
+                    coleccion=coleccion_std, excluir=nombre_serie,
+                    arboles=arboles_nulo, largo_segmento=largo_segmento,
+                    indices=indices_nulo)
             except Exception:
                 quiebres = []
 
@@ -3719,7 +3732,19 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
             # números. El diagnóstico por ventanas sigue sirviendo para decidir
             # el anclaje y para ordenar, que es donde aporta.
             _veredicto = (informe or {}).get("veredicto")
-            if (_veredicto in ("sin_quiebre", "compatible")
+            if _veredicto == "segmentos" and isinstance(diagnostico, dict):
+                # Los segmentos muestran un error que ninguna partición única
+                # corrige: no se ordena insertar ni quitar en un año, se
+                # señala el segmento.
+                _p = (informe.get("segmentos") or {}).get("peor") or {}
+                diagnostico["mensaje"] = (
+                    f"El segmento {_p.get('anio_ini')}–{_p.get('anio_fin')} "
+                    f"calza mejor desplazado {_p.get('mejor_desfase', 0):+d} "
+                    f"año(s), más de lo que pasa en las series fechadas de la "
+                    f"colección, pero ninguna partición única corrige la "
+                    f"serie: puede ser un desfase de toda la serie o dos "
+                    f"errores que se compensan. Revisa ese segmento.")
+            elif (_veredicto in ("sin_quiebre", "compatible")
                     and isinstance(diagnostico, dict)):
                 # El informe dice que no hay evidencia de error: el recuadro
                 # no puede ordenar «Hay que INSERTAR». Antes lo hacía igual.
@@ -3779,7 +3804,7 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
             # sin adivinar. Van en el orden que eligió el usuario; el
             # informe ya los entrega así.
             if (informe and informe.get("candidatos") and informe.get("delta")
-                    and _veredicto != "sin_quiebre"):
+                    and _veredicto not in ("sin_quiebre", "segmentos")):
                 _n_cand = len(informe["candidatos"])
                 for _det, (a_cand, orden_valor) in zip(
                         informe.get("candidatos_detalle", [])[:_n_cand],
@@ -3819,6 +3844,9 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                         "texto": informe.get("texto"),
                         "tramos": informe.get("tramos"),
                         "perfil": informe.get("perfil"),
+                        "segmentos": informe.get("segmentos"),
+                        "umbral_segmentos": informe.get("umbral_segmentos"),
+                        "n_nulo_series": informe.get("n_nulo_series"),
                     })
 
             # lo que venía del buscador por correlación (sin duplicar años).
@@ -10320,7 +10348,16 @@ class PanelCodatacion(QWidget):
         # Serie cruda: solo estandarizar si el checkbox 'Serie' está activo.
         if not self.chk_cof_serie.isChecked():
             return s_raw
+        return self._indice_como_referencia(serie_mm)
 
+    def _indice_como_referencia(self, serie_mm: pd.Series) -> pd.Series:
+        """La serie cruda estandarizada con el método de la cronología activa.
+
+        Es lo que hace el modo COFECHA con una serie (ver
+        `_transformar_para_correlacion`). El nulo sin fuga lo usa además, en
+        cualquier modo, para armar las cronologías sin cada árbol en el mismo
+        espacio que la referencia.
+        """
         meta = self.meta_cronologia or {}
         tipo = (meta.get("tipo_cronologia") or "").lower()
         metodo = meta.get("metodo_estandarizacion") or "spline"
@@ -11121,6 +11158,7 @@ class PanelCodatacion(QWidget):
             anclaje_usar = diag.get("anclaje_sugerido", anclaje_usar)
 
         coleccion_std = self._coleccion_para_nulo(transformar_prob)
+        self._informe_actual = {}
 
         self._sugerencias, es_marginal = _buscar_y_priorizar(
             df_ref, df_prob, mitad, max_c,
@@ -11131,6 +11169,10 @@ class PanelCodatacion(QWidget):
             coleccion_std=coleccion_std,
             nombre_serie=self._nombre_problema,
             orden_candidatas=self._orden_candidatas(),
+            arboles_nulo=getattr(self, "_arboles_nulo", None),
+            indices_nulo=getattr(self, "_indices_nulo", None),
+            largo_segmento=self._largo_segmento_cofecha(),
+            salida=self._informe_actual,
         )
         self._sugerencias_es_marginal = es_marginal
         self._poblar_tabla(self._sugerencias, es_marginal=es_marginal)
@@ -11327,9 +11369,21 @@ class PanelCodatacion(QWidget):
         Se excluyen la serie que se evalúa y la referencia, y todo lo que
         parezca una cronología, porque una cronología promediada no es una
         serie individual y su ganancia no es comparable.
+
+        Entran las series de más de 30 anillos (antes, de más de 40). El nulo
+        tiene que parecerse a la serie que se evalúa: con el mínimo de 40, en
+        un sitio de series cortas como LRL (mediana 33 anillos) quedaban 5 a
+        7 series y no había nulo de colección, y en PRL el umbral salía de
+        las series más largas y dejaba pasar más falsas alarmas.
+
+        Deja en `self._arboles_nulo` el árbol de cada serie, que el nulo sin
+        fuga necesita para comparar cada una con la cronología sin su árbol, y
+        en `self._indices_nulo` las series estandarizadas como la referencia,
+        con las que se arman esas cronologías.
         """
         fuera = {self._nombre_problema, self._nombre_referencia}
         crudas: dict = {}
+        origen: dict = {}
 
         def _sumar(origen):
             for n, df in (origen or {}).items():
@@ -11337,8 +11391,9 @@ class PanelCodatacion(QWidget):
                     continue
                 try:
                     col = df["Ancho_mm"] if isinstance(df, pd.DataFrame) else df
-                    if len(col.dropna()) > 40:
+                    if len(col.dropna()) > 30:
                         crudas[n] = col
+                        origen[n] = getattr(df, "attrs", {}).get("id_archivo")
                 except Exception:
                     continue
 
@@ -11356,7 +11411,37 @@ class PanelCodatacion(QWidget):
                     out[n] = t
             except Exception:
                 continue
+        try:
+            self._arboles_nulo = agrupar_por_arbol(
+                list(out), {n: o for n, o in origen.items() if o and n in out})
+        except Exception:
+            self._arboles_nulo = None
+        # Las cronologías sin cada árbol se arman con índices como los de la
+        # referencia, también cuando las series se comparan crudas: medido en
+        # el benchmark con el modo crudo, 91 % de detección y 5 % de falsas
+        # alarmas, contra 89 % y 4 % promediando anchos crudos.
+        try:
+            idx = {n: self._indice_como_referencia(crudas[n]).dropna()
+                   for n in out}
+            self._indices_nulo = (idx if all(len(v) > 10 for v in idx.values())
+                                  else None)
+        except Exception:
+            self._indices_nulo = None
         return out
+
+    def _largo_segmento_cofecha(self) -> int:
+        """Largo de segmento de la pestaña COFECHA (50 si nunca se cambió).
+
+        La alarma por segmentos del informe usa el mismo largo que el usuario
+        eligió para su colección en COFECHA.
+        """
+        try:
+            from PyQt6.QtCore import QSettings
+            v = QSettings("MoiCedrus", "DPI").value(
+                "cofecha/largo_segmento", 50, type=int)
+            return int(v) if 10 <= int(v) <= 200 else 50
+        except Exception:
+            return 50
 
     def cargar_series_referencia(self):
         """Carga series solo para que sirvan de nulo, sin meterlas en la lista.
@@ -11426,6 +11511,15 @@ class PanelCodatacion(QWidget):
         base = next((x for x in (sugerencias or [])
                      if x.get("origen") == "zona" and x.get("texto")), None)
 
+        # Sin filas de zona (veredicto sin quiebre o por segmentos), el
+        # informe que se calculó con la colección sigue valiendo: antes se
+        # recalculaba sin colección y el veredicto podía cambiar.
+        _inf = (getattr(self, "_informe_actual", None) or {}).get("informe")
+        if base is None and _inf and _inf.get("texto"):
+            base = {k: _inf.get(k) for k in (
+                "texto", "zona", "tramos", "perfil", "veredicto", "orden",
+                "segmentos", "umbral_segmentos", "n_nulo_series")}
+
         if base is None and serie is not None and referencia is not None:
             try:
                 inf = _qb.informe_quiebre(serie, referencia, max_desfase=10,
@@ -11469,6 +11563,24 @@ class PanelCodatacion(QWidget):
                          f"{(f'{r:.3f}' if r == r else '   -'):>8}"
                          f"{t['desfase']:>9}   {t['estado']}")
             L.append("")
+        _seg = base.get("segmentos") or {}
+        _marcados = [s for s in (_seg.get("segmentos") or []) if s.get("bandera")]
+        if _marcados:
+            L.append(f"SEGMENTOS DE {_seg.get('largo_segmento')} AÑOS QUE CALZAN "
+                     "MEJOR DESPLAZADOS (bandera B de COFECHA)")
+            L.append(f"  {'años':<12}{'r fechada':>10}{'desfase':>9}{'r':>8}"
+                     f"{'ventaja':>9}")
+            for s in sorted(_marcados, key=lambda s: -s["ventaja"])[:8]:
+                L.append(f"  {s['anio_ini']}-{s['anio_fin']:<7}{s['r']:>10.2f}"
+                         f"{s['mejor_desfase']:>+9d}{s['mejor_r']:>8.2f}"
+                         f"{s['ventaja']:>9.2f}")
+            _u = base.get("umbral_segmentos")
+            if _u is not None and np.isfinite(_u):
+                L.append(f"  Una ventaja mayor que {_u:.2f} ya es alarma: es lo que "
+                         f"no alcanzan las {base.get('n_nulo_series') or 0} series")
+                L.append("  fechadas de la colección, cada una contra la cronología")
+                L.append("  sin su árbol.")
+            L.append("")
         z = base.get("zona")
         sin_error = base.get("veredicto") in ("sin_quiebre", "compatible")
         if z and sin_error:
@@ -11476,7 +11588,7 @@ class PanelCodatacion(QWidget):
             L.append("  Solo como referencia: el informe no encuentra evidencia")
             L.append("  de un error de fechado en esta serie.")
             L.append("")
-        elif z:
+        elif z and base.get("veredicto") != "segmentos":
             L.append(f"ZONA COMPATIBLE:  {z[0]} a {z[1]}"
                      f"   ({z[1] - z[0] + 1} años)")
             L.append("  La zona reúne los años cuya correlación no se distingue")

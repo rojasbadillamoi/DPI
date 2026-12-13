@@ -148,31 +148,58 @@ def localizar_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     if total < 2 * min_tramo:
         return vacio
 
-    mejor = None
-    perfil = []
-    for b in range(i0 + 1, i1):
-        izq = presentes[b - 1] - (presentes[i0 - 1] if i0 > 0 else 0)
-        der = total - izq
-        if izq < min_tramo or der < min_tramo:
-            continue
-        s_der = acum[0].sumas(b, i1)
-        mejor_b = None
-        for k in range(-max_desfase, max_desfase + 1):
-            if k == 0:
-                continue
-            s_izq = acum[k].sumas(i0, b)
-            if s_izq[0] < min_tramo or s_der[0] < min_tramo:
-                continue
-            r, n = _nuc.r_de_sumas(s_izq, s_der)
-            if not np.isfinite(r):
-                continue
-            if mejor_b is None or r > mejor_b[0]:
-                mejor_b = (r, k, int(s_izq[0]), int(s_der[0]))
-        if mejor_b is None:
-            continue
-        perfil.append((int(anios[b]), float(mejor_b[0]), int(mejor_b[1])))
-        if mejor is None or mejor_b[0] > mejor[0]:
-            mejor = (mejor_b[0], mejor_b[1], mejor_b[2], mejor_b[3], b)
+    # Todas las particiones y todos los desfases a la vez. Antes eran dos
+    # bucles de Python (año × desfase) y se llevaban casi todo el tiempo: unos
+    # 70 ms por serie de 500 años, que el nulo de colección multiplica por
+    # cada serie del sitio. Las cuentas son las mismas, en el mismo orden, y
+    # el resultado es idéntico bit a bit (comprobado sobre los 2454 casos del
+    # benchmark y sus colecciones); también los empates, porque `nanargmax`
+    # se queda con el PRIMER máximo, igual que el `>` estricto de antes.
+    base = presentes[i0 - 1] if i0 > 0 else 0
+    bs = np.arange(i0 + 1, i1)
+    izq_n = presentes[bs - 1] - base
+    bs = bs[(izq_n >= min_tramo) & (total - izq_n >= min_tramo)]
+    if bs.size == 0:
+        return vacio
+    a0_ = acum[0]
+    d_n = a0_.n[i1] - a0_.n[bs]
+    d_sx = a0_.sx[i1] - a0_.sx[bs]
+    d_sy = a0_.sy[i1] - a0_.sy[bs]
+    d_sxx = a0_.sxx[i1] - a0_.sxx[bs]
+    d_syy = a0_.syy[i1] - a0_.syy[bs]
+    d_sxy = a0_.sxy[i1] - a0_.sxy[bs]
+    ks = [k for k in range(-max_desfase, max_desfase + 1) if k != 0]
+    R = np.full((len(ks), bs.size), np.nan)
+    N_izq = np.zeros((len(ks), bs.size))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for j, k in enumerate(ks):
+            A = acum[k]
+            i_n = A.n[bs] - A.n[i0]
+            n = (0.0 + i_n) + d_n
+            sx = (0.0 + (A.sx[bs] - A.sx[i0])) + d_sx
+            sy = (0.0 + (A.sy[bs] - A.sy[i0])) + d_sy
+            sxx = (0.0 + (A.sxx[bs] - A.sxx[i0])) + d_sxx
+            syy = (0.0 + (A.syy[bs] - A.syy[i0])) + d_syy
+            sxy = (0.0 + (A.sxy[bs] - A.sxy[i0])) + d_sxy
+            vx = sxx - sx * sx / n
+            vy = syy - sy * sy / n
+            r = (sxy - sx * sy / n) / np.sqrt(vx * vy)
+            ok = ((i_n >= min_tramo) & (d_n >= min_tramo) & (n >= 5)
+                  & (vx > 0) & (vy > 0) & np.isfinite(r))
+            R[j, ok] = r[ok]
+            N_izq[j] = i_n
+    validas = np.isfinite(R).any(axis=0)
+    if not validas.any():
+        return vacio
+    bs, R, N_izq, d_n = bs[validas], R[:, validas], N_izq[:, validas], d_n[validas]
+    jk = np.nanargmax(R, axis=0)
+    cols = np.arange(bs.size)
+    r_b = R[jk, cols]
+    perfil = [(int(anios[b]), float(rr), int(ks[j]))
+              for b, rr, j in zip(bs, r_b, jk)]
+    m = int(np.argmax(r_b))
+    mejor = (float(r_b[m]), int(ks[jk[m]]), int(N_izq[jk[m], m]),
+             int(d_n[m]), int(bs[m]))
 
     if mejor is None:
         return vacio
@@ -226,7 +253,9 @@ def mapa_de_quiebres(serie_std: pd.Series, crono_std: pd.Series,
                       max_desfase: int = 10, min_tramo: int | None = None,
                       max_quiebres: int = 3, ganancia_minima: float = 0.02,
                       n_nulo: int = 40, coleccion: dict | None = None,
-                      excluir: str | None = None):
+                      excluir: str | None = None,
+                      arboles: dict | None = None, largo_segmento: int = 50,
+                      nulo: dict | None = None, indices: dict | None = None):
     """Aplica `localizar_quiebre` en cascada sobre el tramo que sigue fallando.
 
     Es el procedimiento manual completo: se fija el tramo que ya calza, se
@@ -234,7 +263,8 @@ def mapa_de_quiebres(serie_std: pd.Series, crono_std: pd.Series,
     Se detiene cuando un quiebre nuevo no mejora la correlación al menos
     `ganancia_minima`, o cuando ya no quedan años suficientes.
 
-    Cada quiebre se califica con el MISMO nulo que `informe_quiebre` y en el
+    Cada quiebre se califica con el MISMO nulo que `informe_quiebre` (desde
+    la 2.6.0, `nulo_sin_fuga`, que se puede pasar ya calculado) y en el
     mismo orden de preferencia: el de colección si hay al menos nueve series
     fechadas además de la evaluada; las sustitutas si no las hay y
     `n_nulo > 0`; ninguno en otro caso, y entonces `confiable` queda en False.
@@ -251,9 +281,11 @@ def mapa_de_quiebres(serie_std: pd.Series, crono_std: pd.Series,
     """
     s = pd.to_numeric(serie_std, errors="coerce").dropna().sort_index()
     kw = {"max_desfase": max_desfase, "min_tramo": min_tramo}
-    nulo = None
-    if coleccion and len(coleccion) >= 9:
-        nulo = nulo_de_coleccion(coleccion, crono_std, excluir=excluir, **kw)
+    if nulo is None and coleccion and len(coleccion) >= 9:
+        nulo = nulo_sin_fuga(coleccion, arboles=arboles, excluir=excluir,
+                             largo_segmento=largo_segmento,
+                             max_desfase=max_desfase, min_tramo=min_tramo,
+                             indices=indices)
 
     quiebres = []
     acumulado = 0
@@ -420,6 +452,10 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                      excluir: str | None = None,
                      orden: str = ORDEN_CANDIDATAS_DEFECTO,
                      peso_ancho: float | None = None,
+                     arboles: dict | None = None,
+                     largo_segmento: int = 50,
+                     nulo: dict | None = None,
+                     indices: dict | None = None,
                      **kwargs) -> dict:
     """Entrega TODO lo que la serie permite afirmar, en vez de un año o nada.
 
@@ -472,6 +508,12 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     `orden` elige el criterio (ver ORDENES_CANDIDATAS); el de omisión es
     «probabilidad», y «ancho» reproduce la 2.5.0. `peso_ancho` solo cuenta para
     «probabilidad», y si no se da se usa el del tipo de error.
+
+    Con colección, el veredicto sale de `nulo_sin_fuga`: `arboles` dice de
+    qué árbol es cada serie de la colección, `largo_segmento` es el de los
+    segmentos tipo COFECHA, `nulo` permite pasar el nulo ya calculado e
+    `indices` son las series de la colección estandarizadas como la
+    referencia (ver `nulo_sin_fuga`).
     """
     # El veredicto NO puede apoyarse en la significancia nominal de los
     # tramos. Esa significancia supone una correlación calculada una sola vez,
@@ -488,7 +530,9 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     #   3. Ninguno: `confiable` queda en False y el informe lo advierte.
     if coleccion and len(coleccion) >= 9:
         q = evaluar_con_coleccion(serie_std, crono_std, coleccion,
-                                  excluir=excluir, **kwargs)
+                                  excluir=excluir, nulo=nulo, arboles=arboles,
+                                  largo_segmento=largo_segmento, indices=indices,
+                                  **kwargs)
     elif n_nulo and n_nulo > 0:
         q = evaluar_con_sustitutas(serie_std, crono_std, n_nulo=n_nulo,
                                    **kwargs)
@@ -726,7 +770,11 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     #                que habría que mover empeora.
     #   compatible   mejora, pero no más que lo que la misma búsqueda gana en
     #                las series ya fechadas del sitio: no hay evidencia de error.
-    #   quiebre      supera ese umbral.
+    #   quiebre      la alarma combinada salta (ganancia o segmentos, ver
+    #                `nulo_sin_fuga`) y la partición mejora la serie.
+    #   segmentos    la alarma salta por los segmentos, pero ninguna partición
+    #                única corrige la serie: desfase de toda la serie o dos
+    #                errores que se compensan.
     #   sin_nulo     no hay colección con qué comparar: el resultado es
     #                indicativo y el texto lo advierte.
     # Solo cambia lo que se dice. La zona y las candidatas son las mismas, así
@@ -736,9 +784,13 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
                          and np.isfinite(_tramo_mov["r_sin_corregir"])
                          and _tramo_mov["r"] > _tramo_mov["r_sin_corregir"])
     _gana = bool(np.isfinite(q.get("ganancia", np.nan)) and q["ganancia"] > 0)
+    _con_nulo = bool(q.get("nulo") == "coleccion" and np.isfinite(
+        q.get("umbral_p", np.nan) if q.get("nulo_metodo") == "sin_fuga"
+        else q.get("umbral_nulo", np.nan)))
     if not (_gana and _mejora_tramo):
-        q["veredicto"] = "sin_quiebre"
-    elif q.get("nulo") == "coleccion" and np.isfinite(q.get("umbral_nulo", np.nan)):
+        q["veredicto"] = ("segmentos" if _con_nulo and q.get("alarma_segmentos")
+                          else "sin_quiebre")
+    elif _con_nulo:
         q["veredicto"] = "quiebre" if q.get("confiable") else "compatible"
     else:
         q["veredicto"] = "sin_nulo"
@@ -757,6 +809,30 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     # correcta, y el nulo igual la rechazaba. Un nulo bien puesto tendría que
     # conservar la correlación de base y variar solo el quiebre; queda
     # pendiente construirlo.
+    _f2 = (lambda v: f"{v:.2f}" if np.isfinite(v) else "—")
+    _sin_fuga = q.get("nulo_metodo") == "sin_fuga"
+    _peor = (q.get("segmentos") or {}).get("peor")
+    _L_seg = (q.get("segmentos") or {}).get("largo_segmento")
+
+    def _txt_segmento():
+        return (f"el segmento {_peor['anio_ini']}–{_peor['anio_fin']} "
+                f"correlaciona mejor desplazado {_peor['mejor_desfase']:+d} "
+                f"año(s) (r = {_peor['mejor_r']:.2f}, contra {_peor['r']:.2f} "
+                f"como está fechado)")
+
+    if q["veredicto"] == "segmentos":
+        partes.append(
+            f"Ninguna partición única mejora la serie, pero {_txt_segmento()}. "
+            f"Con segmentos de {_L_seg} años eso no pasa con esa fuerza en "
+            f"las {q.get('n_nulo_series', 0)} series fechadas de la colección "
+            f"(es la bandera B de COFECHA): hay un problema de fechado que la "
+            f"partición no ubica. Puede ser un desfase de toda la serie o dos "
+            f"errores que se compensan; conviene revisar ese segmento con el "
+            f"skeleton o la madera.")
+        q["accion"] = None
+        q["rango_error"] = (int(_peor["anio_ini"]), int(_peor["anio_fin"]))
+        q["texto"] = " ".join(partes)
+        return q
     if q["veredicto"] == "sin_quiebre":
         if not _gana:
             partes.append(
@@ -772,11 +848,14 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
         q["texto"] = " ".join(partes)
         return q
     if q["veredicto"] == "compatible":
+        _como = (", cada una contra la cronología sin su árbol, y ningún "
+                 "segmento calza mejor desplazado más de lo que se ve en "
+                 "ellas" if _sin_fuga else "")
         partes.append(
             f"La mejor corrección ganaría {q['ganancia']:.2f} en la correlación "
             f"de la serie, pero las otras {q.get('n_nulo_series', 0)} series ya "
-            f"fechadas del sitio ganan hasta {q['umbral_nulo']:.2f} con la misma "
-            f"búsqueda: la serie es compatible con estar bien fechada, y no "
+            f"fechadas del sitio ganan hasta {_f2(q['umbral_nulo'])} con la misma "
+            f"búsqueda{_como}: la serie es compatible con estar bien fechada, y no "
             f"conviene corregirla sin otra evidencia, como el skeleton o la "
             f"madera. Si igual quieres revisarla, la mejor partición pone el "
             f"posible error entre {a0} y {a1}"
@@ -789,19 +868,32 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
 
     if q.get("cofecha") is not False:
         if q.get("nulo") == "coleccion" and np.isfinite(q.get("umbral_nulo", np.nan)):
-            if q.get("confiable"):
+            if q.get("confiable") and _sin_fuga and not q.get("alarma_ganancia"):
+                partes.append(
+                    f"La mejora ({q['ganancia']:.2f}) por sí sola no supera lo "
+                    f"que esta búsqueda consigue en las otras "
+                    f"{q.get('n_nulo_series', 0)} series fechadas de la "
+                    f"colección (umbral {_f2(q['umbral_nulo'])}), pero "
+                    f"{_txt_segmento()}, más de lo que pasa en ellas con "
+                    f"segmentos de {_L_seg} años (la bandera B de COFECHA): hay "
+                    f"un error de fechado.")
+            elif q.get("confiable"):
                 partes.append(
                     f"La mejora ({q['ganancia']:.2f}) SUPERA lo que esta misma "
                     f"búsqueda consigue en las otras {q.get('n_nulo_series', 0)} "
-                    f"series de la colección, que están fechadas "
-                    f"(umbral {q['umbral_nulo']:.2f}): el quiebre no se "
+                    f"series de la colección, que están fechadas"
+                    + (", cada una contra la cronología sin su árbol"
+                       if _sin_fuga else "")
+                    + f" (umbral {_f2(q['umbral_nulo'])}): el quiebre no se "
                     f"explica por la libertad del método.")
+                if _sin_fuga and q.get("alarma_segmentos") and _peor:
+                    partes.append(f"Lo confirman los segmentos: {_txt_segmento()}.")
             else:
                 partes.append(
                     f"ATENCIÓN: la mejora ({q['ganancia']:.2f}) NO supera lo que "
                     f"esta búsqueda consigue en las otras "
                     f"{q.get('n_nulo_series', 0)} series ya fechadas de la "
-                    f"colección (umbral {q['umbral_nulo']:.2f}). El año de "
+                    f"colección (umbral {_f2(q['umbral_nulo'])}). El año de "
                     f"abajo es el mejor candidato, pero podría no haber ningún "
                     f"error que corregir.")
         else:
@@ -963,6 +1055,11 @@ def nulo_de_coleccion(series_std: dict, crono_std, excluir: str | None = None,
                        percentil: float = 95.0, **kwargs) -> dict:
     """Umbral de ganancia a partir de las OTRAS series de la colección.
 
+    DESDE LA 2.6.0 EL INFORME USA `nulo_sin_fuga`. Esta función compara las
+    series de la colección con la MISMA cronología, que en el uso normal las
+    contiene, y por eso deja pasar más falsos positivos (22 % en el benchmark
+    de 2026). Se conserva para poder reproducir las cifras anteriores.
+
     ES EL NULO QUE FUNCIONA, y conviene entender por qué después de dos que
     no funcionaron.
 
@@ -1015,28 +1112,360 @@ def nulo_de_coleccion(series_std: dict, crono_std, excluir: str | None = None,
             "ganancias": gan, "n": len(gan)}
 
 
+# ─────────────────────────────────────────────────────────────────────────
+# Nulo sin fuga y alarma por segmentos (2.6.0)
+# ─────────────────────────────────────────────────────────────────────────
+#
+# LA FUGA DEL NULO DE COLECCIÓN
+# `nulo_de_coleccion` mide cuánto gana la búsqueda en las otras series del
+# sitio, pero contra la MISMA cronología de referencia. En el uso normal esas
+# series son las que forman la cronología: cada una se compara con un
+# promedio que la contiene, su correlación sale inflada y su ganancia
+# achicada. El umbral queda bajo y deja pasar series bien fechadas. Medido en
+# el benchmark de 2026 (2454 casos de las seis cronologías, COFECHA 4.04P y
+# xDateR como referencia), el 22 % de las series intactas salía «quiebre».
+#
+# `nulo_sin_fuga` compara cada serie de la colección con una cronología
+# armada SIN su árbol, que es la situación de la serie que se evalúa. Para
+# que no cueste una reconstrucción por serie, las series se alinean una sola
+# vez y para cada una se recalcula solo la media biponderada de las otras
+# (`_biweight_filas`). Da el mismo umbral que reconstruir la cronología
+# completa (diferencias de 1e-14) y tarda lo mismo que el nulo anterior.
+#
+# LA ALARMA POR SEGMENTOS
+# COFECHA no busca una partición: mira segmento por segmento si la serie
+# calza mejor corrida unos años (bandera B). Con segmentos largos detecta
+# casi todo; con segmentos cortos marca también series sanas (63 % en CMZ6,
+# 60 % en LRL). El localizador y los segmentos aciertan en casos distintos,
+# así que el veredicto usa los dos: cada señal se convierte en un p-valor
+# contra la colección (la proporción de series fechadas que llegan a ese
+# valor) y la alarma salta si el MENOR de los dos es más chico que lo que se
+# observa en las propias series fechadas en el percentil pedido. Así la tasa
+# de falsas alarmas queda en el nivel nominal sin ajustar ninguna constante
+# a mano: nada se calibró con las seis cronologías del benchmark.
+#
+# Medido en el benchmark, al 5 %:
+#                         detecta   falsas alarmas
+#   COFECHA 4.04P (B)       94 %        15 %
+#   DPI 2.6.0 anterior      87 %        22 %
+#   DPI, ganancia sin fuga  79 %         6 %
+#   DPI, las dos señales    90 %         6 %
+# Con la MISMA tasa de falsas alarmas (5 %) COFECHA detecta el 89 %.
+
+def _biweight_filas(M: np.ndarray, c: float = 9.0, minimo: int = 6) -> np.ndarray:
+    """Media biponderada de cada fila de M (años × series), ignorando NaN.
+
+    Es `_biweight_mean` de la construcción de cronologías aplicada a todas
+    las filas a la vez: c = 9, mediana si hay menos de `minimo` valores o si
+    la MAD es cero. Las medianas salen de ordenar cada fila, que es mucho más
+    rápido que `np.nanmedian` y da el mismo valor.
+    """
+    M = np.asarray(M, dtype=float)
+    ok = np.isfinite(M)
+    n = ok.sum(axis=1)
+
+    def _mediana(S, n):
+        i = np.clip((n - 1) // 2, 0, None)
+        j = np.clip(n // 2, 0, None)
+        a = np.take_along_axis(S, i[:, None], 1)[:, 0]
+        b = np.take_along_axis(S, j[:, None], 1)[:, 0]
+        with np.errstate(invalid="ignore"):
+            return np.where(n > 0, (a + b) / 2, np.nan)
+
+    if M.shape[1] == 0:
+        return np.full(M.shape[0], np.nan)
+    m = _mediana(np.sort(np.where(ok, M, np.inf), axis=1), n)
+    with np.errstate(invalid="ignore"):
+        dev = np.where(ok, np.abs(M - m[:, None]), np.inf)
+    mad = _mediana(np.sort(dev, axis=1), n)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        u = (M - m[:, None]) / (c * mad[:, None] + 1e-6)
+        w = np.where(ok & (np.abs(u) <= 1), (1 - u ** 2) ** 2, 0.0)
+        sw = w.sum(axis=1)
+        bw = (w * np.where(ok, M, 0.0)).sum(axis=1) / np.where(sw > 0, sw, 1.0)
+    out = np.where((n < minimo) | ~(mad > 0) | ~(sw > 0), m, bw)
+    return np.where(n == 0, np.nan, out)
+
+
+def _preblanquear(s: pd.Series) -> pd.Series:
+    """Residuos AR (orden por AIC, como COFECHA). Si falla, la serie tal cual.
+
+    Los segmentos se comparan sin la persistencia de cada serie: con ella, la
+    correlación a un año de desfase hereda parte de la fechada y un segmento
+    débil cambia de «mejor desfase» por azar. Medido en el benchmark, la
+    alarma por segmentos detecta 89 % preblanqueada y 82 % sin preblanquear,
+    con la misma tasa de falsas alarmas.
+    """
+    try:
+        from modulo_codatacion import _residualizar_indice
+        r = _residualizar_indice(s, max_orden=3)
+        return r if r is not None and not r.empty else s
+    except Exception:
+        return s
+
+
+def segmentos_cofecha(serie_std: pd.Series, crono_std: pd.Series,
+                      largo_segmento: int = 50, avance: int | None = None,
+                      max_desfase: int = 10, preblanquear: bool = True) -> dict:
+    """Segmentos de la serie contra la cronología, a la manera de COFECHA.
+
+    Segmentos de `largo_segmento` años que avanzan de a `avance` (la mitad,
+    si no se da) sobre la grilla de años divisibles por el avance; el primero
+    y el último se corren hasta el borde de la serie con el largo completo
+    (`_nuc.tramos_de_serie`). En cada uno se compara la correlación fechada
+    con la de los desfases de −`max_desfase` a +`max_desfase`.
+
+    Devuelve {"segmentos", "puntaje", "peor", "largo_segmento", "avance"}.
+    `puntaje` es la mayor ventaja de un desfase sobre el fechado en algún
+    segmento (r del mejor desfase − r fechada); es positivo justo cuando
+    COFECHA pondría una B. `peor` es ese segmento.
+    """
+    L = int(largo_segmento)
+    av = int(avance) if avance else max(L // 2, 1)
+    vacio = {"segmentos": [], "puntaje": float("nan"), "peor": None,
+             "largo_segmento": L, "avance": av}
+    x = pd.to_numeric(serie_std, errors="coerce").dropna().sort_index()
+    y = pd.to_numeric(crono_std, errors="coerce").dropna().sort_index()
+    if x.size < 10 or y.size < 10:
+        return vacio
+    if preblanquear:
+        x, y = _preblanquear(x), _preblanquear(y)
+    al = _alinear(x, y)
+    if al is None:
+        return vacio
+    anios, xv, yv = al
+    acum = _acumulados_por_desfase(xv, yv, max_desfase)
+    hay = np.isfinite(xv)
+    pos = np.flatnonzero(hay)
+    a0, a1 = int(anios[pos[0]]), int(anios[pos[-1]])
+    ini = (a0 // av) * av
+    grilla = []
+    while ini <= a1:
+        grilla.append((ini, ini + L - 1))
+        ini += av
+    minimo = av + 1
+    segs = []
+    for g0, g1, a, b in _nuc.tramos_de_serie(anios, hay, grilla, L, minimo,
+                                             borde=hay & np.isfinite(yv)):
+        r0, n0 = acum[0].r(a, b)
+        if not np.isfinite(r0):
+            continue
+        rs = {}
+        for k in range(-max_desfase, max_desfase + 1):
+            if k == 0:
+                continue
+            rk, nk = acum[k].r(a, b)
+            if np.isfinite(rk) and nk >= minimo:
+                rs[k] = rk
+        if not rs:
+            continue
+        k_m = max(rs, key=lambda k: rs[k])
+        segs.append({"inicio": int(g0), "fin": int(g1),
+                     "anio_ini": int(anios[a]), "anio_fin": int(anios[b - 1]),
+                     "r": float(r0), "n": int(n0),
+                     "mejor_desfase": int(k_m), "mejor_r": float(rs[k_m]),
+                     "ventaja": float(rs[k_m] - r0),
+                     "bandera": "B" if rs[k_m] > r0 else ""})
+    if not segs:
+        return vacio
+    peor = max(segs, key=lambda s: s["ventaja"])
+    return {"segmentos": segs, "puntaje": peor["ventaja"], "peor": peor,
+            "largo_segmento": L, "avance": av}
+
+
+def _p_valor(pool: np.ndarray, v: float) -> float:
+    """Proporción de la colección que llega a `v` (con la serie evaluada)."""
+    if not np.isfinite(v):
+        return 1.0
+    return float((np.sum(pool >= v) + 1) / (pool.size + 1))
+
+
+def _umbral_para_p(pool: np.ndarray, umbral_p: float) -> float:
+    """Menor valor que, solo, ya dispara la alarma (para el texto)."""
+    if pool.size == 0 or not np.isfinite(umbral_p):
+        return float("nan")
+    for v in np.sort(np.unique(pool[np.isfinite(pool)])):
+        if _p_valor(pool, np.nextafter(v, np.inf)) < umbral_p:
+            return float(v)
+    return float("inf")
+
+
+_CACHE_NULO: dict = {}
+
+
+def nulo_sin_fuga(series_std: dict, arboles: dict | None = None,
+                  excluir: str | None = None, percentil: float = 95.0,
+                  largo_segmento: int = 50, avance: int | None = None,
+                  max_desfase: int = 10, min_tramo: int | None = None,
+                  indices: dict | None = None) -> dict:
+    """Nulo de colección sin fuga: cada serie contra la cronología sin su árbol.
+
+    `series_std` son las series fechadas, ya transformadas igual que la que
+    se evalúa; `arboles` da el árbol de cada una ({nombre: árbol}, ver
+    `agrupar_por_arbol`). Sin él, cada serie es su propio árbol. La serie
+    `excluir` no entra ni al nulo ni a las cronologías.
+
+    `indices`, si se da, son las mismas series estandarizadas como la
+    cronología de referencia, y con ellas se arman las cronologías sin cada
+    árbol; si no, se usan `series_std`. Hace falta cuando la serie se compara
+    cruda contra una cronología de índices (el modo por omisión del panel):
+    el promedio de anchos crudos no es una cronología, y la ganancia de una
+    serie cruda contra él no se parece a la de la serie evaluada contra la
+    referencia.
+
+    Para cada serie se miden las dos señales que usa el veredicto: la
+    ganancia del localizador y el puntaje de segmentos. Devuelve
+      umbral          ganancia que, sola, dispara la alarma
+      umbral_segmentos  ídem para el puntaje de segmentos
+      umbral_p        p-valor combinado que dispara la alarma (ver arriba)
+      ganancias, puntajes, n, n_arboles, largo_segmento, avance, metodo
+    Con menos de nueve series útiles, `umbral` es NaN y el informe recurre a
+    los nulos de reserva, como antes.
+
+    El resultado se guarda en memoria: co-datar de nuevo con la misma
+    colección no lo vuelve a calcular.
+    """
+    nombres = [n for n in series_std if n != excluir]
+    clave = (tuple((n, int(series_std[n].size),
+                    float(pd.to_numeric(series_std[n], errors="coerce").sum()),
+                    str((arboles or {}).get(n, n)),
+                    float(pd.to_numeric((indices or {}).get(n, pd.Series(dtype=float)),
+                                        errors="coerce").sum()))
+                   for n in nombres),
+             float(percentil), int(largo_segmento), avance, int(max_desfase),
+             min_tramo)
+    if clave in _CACHE_NULO:
+        return _CACHE_NULO[clave]
+
+    series = {}
+    for n in nombres:
+        s = pd.to_numeric(series_std[n], errors="coerce").dropna()
+        if s.size > 0:
+            series[n] = s.sort_index()
+    nombres = list(series)
+    if not nombres:
+        return {"umbral": float("nan"), "ganancias": [], "n": 0}
+    y0 = min(int(s.index.min()) for s in series.values())
+    y1 = max(int(s.index.max()) for s in series.values())
+    anios = np.arange(y0, y1 + 1, dtype=np.int64)
+    M = np.full((anios.size, len(nombres)), np.nan)
+    for j, n in enumerate(nombres):
+        s = series[n]
+        if indices is not None and n in indices:
+            s = pd.to_numeric(indices[n], errors="coerce").dropna()
+            s = s[(s.index >= y0) & (s.index <= y1)]
+        M[np.asarray(s.index, dtype=np.int64) - y0, j] = s.to_numpy(dtype=float)
+    arbol = np.array([str((arboles or {}).get(n, n)) for n in nombres])
+
+    gan, pun = [], []
+    for j, n in enumerate(nombres):
+        s = series[n]
+        otras = arbol != arbol[j]
+        if not otras.any():
+            gan.append(np.nan); pun.append(np.nan)
+            continue
+        lo = int(s.index.min()) - y0 - max_desfase - 1
+        hi = int(s.index.max()) - y0 + max_desfase + 2
+        lo, hi = max(lo, 0), min(hi, anios.size)
+        cro = pd.Series(_biweight_filas(M[lo:hi][:, otras]),
+                        index=anios[lo:hi]).dropna()
+        try:
+            g = localizar_quiebre(s, cro, max_desfase=max_desfase,
+                                  min_tramo=min_tramo).get("ganancia", np.nan)
+        except Exception:
+            g = np.nan
+        try:
+            p = segmentos_cofecha(s, cro, largo_segmento, avance,
+                                  max_desfase)["puntaje"]
+        except Exception:
+            p = np.nan
+        gan.append(g if np.isfinite(g) else np.nan)
+        pun.append(p if np.isfinite(p) else np.nan)
+    gan = np.asarray(gan, dtype=float)
+    pun = np.asarray(pun, dtype=float)
+    utiles = np.isfinite(gan)
+    out = {"ganancias": [float(v) for v in gan[utiles]],
+           "puntajes": [float(v) for v in pun[np.isfinite(pun)]],
+           "n": int(utiles.sum()), "n_arboles": int(np.unique(arbol).size),
+           "largo_segmento": int(largo_segmento),
+           "avance": int(avance) if avance else max(int(largo_segmento) // 2, 1),
+           "metodo": "sin_fuga", "umbral": float("nan"),
+           "umbral_segmentos": float("nan"), "umbral_p": float("nan")}
+    if utiles.sum() < 8:
+        return out
+    # Cada serie del nulo con su p combinado, contra las DEMÁS (sin ella).
+    g_ = np.where(np.isfinite(gan), gan, -np.inf)
+    p_ = np.where(np.isfinite(pun), pun, -np.inf)
+    n_ = g_.size
+    pm = []
+    for i in range(n_):
+        pg = (np.sum(np.delete(g_, i) >= g_[i]) + 1) / n_ if np.isfinite(gan[i]) else 1.0
+        ps = (np.sum(np.delete(p_, i) >= p_[i]) + 1) / n_ if np.isfinite(pun[i]) else 1.0
+        pm.append(min(pg, ps))
+    umbral_p = float(np.percentile(pm, 100.0 - percentil))
+    out["umbral_p"] = umbral_p
+    out["_g"] = g_
+    out["_p"] = p_
+    out["umbral"] = _umbral_para_p(g_, umbral_p)
+    out["umbral_segmentos"] = _umbral_para_p(p_, umbral_p)
+    if len(_CACHE_NULO) > 16:
+        _CACHE_NULO.clear()
+    _CACHE_NULO[clave] = out
+    return out
+
+
 def evaluar_con_coleccion(serie_std: pd.Series, crono_std: pd.Series,
                            series_std: dict, excluir: str | None = None,
                            percentil: float = 95.0, nulo: dict | None = None,
+                           arboles: dict | None = None,
+                           largo_segmento: int = 50,
+                           indices: dict | None = None,
                            **kwargs) -> dict:
     """Localiza el quiebre y lo contrasta con el nulo de la colección.
 
-    `nulo` permite pasar el resultado de `nulo_de_coleccion` ya calculado,
+    Desde la 2.6.0 el nulo es `nulo_sin_fuga` y la decisión usa dos señales,
+    la ganancia del localizador y los segmentos tipo COFECHA (ver el
+    comentario de arriba). `confiable` es la alarma combinada; además quedan
+    `alarma_ganancia`, `alarma_segmentos` y el detalle `segmentos`.
+
+    `nulo` permite pasar el resultado de `nulo_sin_fuga` ya calculado,
     para no repetir la búsqueda sobre toda la colección en cada quiebre de
     una cascada.
     """
     q = localizar_quiebre(serie_std, crono_std, **kwargs)
+    md = kwargs.get("max_desfase", 10)
     if nulo is None:
-        nulo = nulo_de_coleccion(series_std, crono_std, excluir=excluir,
-                                 percentil=percentil, **kwargs)
+        nulo = nulo_sin_fuga(series_std, arboles=arboles, excluir=excluir,
+                             percentil=percentil, largo_segmento=largo_segmento,
+                             max_desfase=md, min_tramo=kwargs.get("min_tramo"),
+                             indices=indices)
     q["umbral_nulo"] = nulo["umbral"]
     q["n_nulo_series"] = nulo["n"]
     q["nulo"] = "coleccion"
+    q["nulo_metodo"] = nulo.get("metodo", "con_fuga")
     if nulo["ganancias"]:
         g = np.asarray(nulo["ganancias"])
         q["ganancia_nula"] = float(g.mean())
         q["p_valor"] = float((g >= q.get("ganancia", -np.inf)).mean())
-    q["confiable"] = bool(np.isfinite(nulo["umbral"])
-                          and np.isfinite(q.get("ganancia", np.nan))
-                          and q["ganancia"] > nulo["umbral"])
+    if nulo.get("metodo") != "sin_fuga":
+        # Nulo de la 2.5.0 (pasado a mano): solo la ganancia.
+        q["confiable"] = bool(np.isfinite(nulo["umbral"])
+                              and np.isfinite(q.get("ganancia", np.nan))
+                              and q["ganancia"] > nulo["umbral"])
+        return q
+    seg = segmentos_cofecha(serie_std, crono_std,
+                            nulo.get("largo_segmento", largo_segmento),
+                            nulo.get("avance"), md)
+    q["segmentos"] = seg
+    q["umbral_segmentos"] = nulo.get("umbral_segmentos", float("nan"))
+    up = nulo.get("umbral_p", float("nan"))
+    q["umbral_p"] = up
+    ok = np.isfinite(up)
+    g = q.get("ganancia", np.nan)
+    pg = _p_valor(nulo["_g"], g if np.isfinite(g) and g > 0 else np.nan) if ok else 1.0
+    ps = _p_valor(nulo["_p"], seg["puntaje"]) if ok else 1.0
+    q["p_ganancia"], q["p_segmentos"] = pg, ps
+    q["alarma_ganancia"] = bool(ok and pg < up)
+    q["alarma_segmentos"] = bool(ok and ps < up)
+    q["confiable"] = q["alarma_ganancia"] or q["alarma_segmentos"]
     return q

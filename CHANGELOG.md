@@ -12,10 +12,13 @@ capacidad, con **[nuevo]**.
 
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
-Cinco agregados pedidos desde el uso y una corrección del informe del
-localizador. Cambia una cosa por omisión: las candidatas se ordenan por
-probabilidad. Con el orden «por ancho», el de la 2.5.0, el localizador da lo
-mismo que entonces en 72 de 72 casos.
+Cinco agregados pedidos desde el uso, una corrección del informe del
+localizador y tres cambios que salieron de compararlo con COFECHA 4.04P y
+xDateR. Cambian dos cosas por omisión: las candidatas se ordenan por
+probabilidad, y el veredicto del informe usa un umbral sin fuga que además
+mira los segmentos como COFECHA (0.2). La búsqueda misma no cambió: con el
+orden «por ancho», el de la 2.5.0, la zona y las candidatas son las de
+entonces en 72 de 72 casos.
 
 ## 0.0 Elegir cómo se ordenan las candidatas a anillo ausente o falso **[nuevo]**
 
@@ -56,7 +59,70 @@ y 10 siguen marcando un quiebre, la tasa de falsos positivos ya conocida del
 umbral; con un anillo ausente puesto a propósito, 43 de 48 dan quiebre. Solo
 cambia lo que se dice: la zona, las candidatas y el umbral son los mismos.
 
-## 0.2 Excentricidad de la rodela **[nuevo]**
+## 0.2 El veredicto del localizador: umbral sin fuga y alarma por segmentos **[error]** **[nuevo]**
+
+El umbral de colección medía cuánto gana la búsqueda en las otras series del
+sitio contra la MISMA cronología de referencia. En el uso normal esas series
+son las que forman la cronología: cada una se comparaba con un promedio que la
+contenía, su ganancia salía achicada y el umbral quedaba bajo. Ahora cada
+serie se compara con la cronología armada sin su árbol, que es la situación de
+la serie que se evalúa. Las series se alinean una vez y para cada una solo se
+recalcula la media biponderada de las demás; da el mismo umbral que
+reconstruir la cronología completa (diferencias de 1e-14).
+
+El veredicto mira además los segmentos, como COFECHA: si algún segmento de la
+serie calza mejor corrido unos años (la bandera B). Cada señal se convierte en
+un p-valor contra la colección y la alarma salta si el menor de los dos es más
+chico que lo que se ve en las propias series fechadas en el percentil 95. No
+hay constantes ajustadas a mano. Si salta por los segmentos pero ninguna
+partición mejora la serie, el veredicto nuevo «segmentos» lo dice y señala el
+segmento, en vez de proponer una corrección. El largo de segmento es el de la
+pestaña COFECHA, que ahora se recuerda.
+
+El nulo entra con las series de más de 30 anillos (antes, más de 40): con 40,
+en un sitio de series cortas como Persea lingue quedaban 5 a 7 y no había
+nulo. Las cronologías sin cada árbol se arman con las series estandarizadas
+como la referencia, también en el modo crudo del panel.
+
+Medido en el benchmark de `Validacion/benchmark/` (2454 casos de las seis
+cronologías, el árbol completo fuera de la referencia, COFECHA 4.04P bajo Wine
+y xDateR como comparación):
+
+|                     | detecta | falsas alarmas |
+|---------------------|---------|----------------|
+| COFECHA 4.04P (B)   | 94 %    | 15 %           |
+| xDateR              | 82 %    | 11 %           |
+| DPI 2.6.0 anterior  | 87 %    | 22 %           |
+| DPI 2.6.0           | 90 %    | 6 %            |
+
+Con la misma tasa de falsas alarmas COFECHA detecta el 89 % (al 5 %) y el
+92 % (al 10 %); DPI, el 90 y el 92 %, y además señala el tramo del error en el
+89 % de los casos, contra el 82 % de COFECHA leyendo sus segmentos. En el modo
+crudo del panel, 91 % y 5 %. El nulo tarda lo mismo que antes y se calcula una
+vez por colección: co-datar de nuevo no lo repite.
+
+## 0.3 Los segmentos de borde de la pestaña COFECHA, como COFECHA **[fidelidad]**
+
+COFECHA calcula el primer segmento de cada serie desde su primer año y el
+último hasta su último año, con el largo completo: una serie de 1551 a 2018
+con segmentos de 50 años se evalúa en 1551-1600 y en 1969-2018, así aparece
+en la Parte 6 de COFECHA 4.04P en los 2454 casos del benchmark. DPI los
+calculaba solo con los años de la serie dentro de la columna de la grilla, a
+veces 26 de 50, y con tan pocos años algún desfase ganaba por azar: la
+pestaña marcaba B en el 38 % de las series intactas del benchmark, contra el
+13 % de COFECHA. Ahora, 27 %; la diferencia que queda está en los sitios de
+segmentos de 20 y 30 años y viene de la estandarización de series cortas, la
+misma que ya documenta la validación contra COFECHA. La Parte 6 muestra los
+años con que se calculó cada segmento.
+
+## 0.4 El localizador de quiebres, siete veces más rápido
+
+La búsqueda de la partición recorría años y desfases con dos bucles de Python.
+Ahora los evalúa todos a la vez con las mismas cuentas en el mismo orden: el
+resultado es idéntico bit a bit en 3873 series comparadas, y pasa de 9,8 a
+1,4 ms por serie.
+
+## 0.5 Excentricidad de la rodela **[nuevo]**
 
 `🔧 Herramientas → ⊙ Excentricidad de la rodela`. El programa detecta el borde
 de la rodela en la imagen —en un escaneo el fondo es uniforme y el borde se ve
@@ -80,7 +146,7 @@ queda a 2 o 3 píxeles del real. La médula NO se detecta sola: se probó con el
 falló en las cuatro rodelas reales, por las grietas que nacen en ella y los
 límites del duramen, así que se pide en vez de adivinarla.
 
-## 0.3 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
+## 0.6 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
 
 En la pestaña Cronología, «Cofechada por» y «Última revisión», que se toma de
 la fecha del archivo de series modificado más recientemente y respeta la que se
@@ -92,12 +158,12 @@ lo que DendroRed entiende por autor. `🌐 Subir a DendroRed` abre su pestaña
 Importar: se sube desde la página y no desde DPI para que valide, avise de
 duplicados y deje deshacer. Necesita la migración 0.5 de DendroRed.
 
-## 0.4 Negativo en los filtros de color **[nuevo]**
+## 0.7 Negativo en los filtros de color **[nuevo]**
 
 `Ctrl+I` o en `🎨 Colores`. Invierte solo lo que se ve, y se recuerda por
 especie y canal como el brillo y el contraste.
 
-## 0.5 Zoom en el informe de COFECHA **[nuevo]**
+## 0.8 Zoom en el informe de COFECHA **[nuevo]**
 
 `A−`, `A+`, `100 %`, `Ctrl++`, `Ctrl+−`, `Ctrl+0` y `Ctrl` + rueda. Cambia el
 tamaño de la letra, así que las columnas siguen alineadas, y queda guardado.

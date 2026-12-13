@@ -334,6 +334,17 @@ Esta es la parte que distingue a DPI, y conviene seguirla en orden.
    supera lo que la misma búsqueda gana en las otras series fechadas del sitio,
    te va a decir que la serie es **compatible con estar bien fechada**: en ese
    caso no corrijas sin otra evidencia.
+
+   El umbral se mide sobre las otras series cargadas (en el panel, en la
+   pestaña Cronología o con «📊 Series de referencia»), cada una comparada con
+   la cronología **sin su árbol**, y mira dos cosas: cuánto mejora la
+   corrección y si algún segmento calza mejor corrido unos años, que es la
+   bandera B de COFECHA. El largo de esos segmentos es el de la pestaña
+   COFECHA. Con nueve o más series de más de 30 anillos, el informe deja pasar
+   alrededor de un 5 % de series bien fechadas. Si los segmentos muestran un
+   error pero ninguna corrección única lo arregla, el informe lo dice y te
+   señala el segmento: puede ser un desfase de toda la serie o dos errores que
+   se compensan.
 4. **Mira el perfil del quiebre.** Si es un pico angosto, el año está
    determinado. Si es una meseta, elegir un año sería falsa precisión — revisa
    el rango completo.
@@ -409,7 +420,12 @@ recalcula excluyendo cada serie —leave-one-out—, igual que COFECHA.
 
 Las opciones por defecto (spline 32 años, segmentos de 50 con avance de 25,
 logaritmos, modelo autorregresivo) son las de COFECHA. Cámbialas solo si sabes
-por qué.
+por qué. El largo de segmento queda guardado, y el informe de Co-datación usa
+el mismo para su alarma por segmentos.
+
+El primer y el último segmento de cada serie se calculan como en COFECHA: desde
+el primer año de la serie y hasta el último, con el largo completo, aunque en
+la tabla aparezcan bajo la columna de la grilla.
 
 **Cómo leer la salida.** La columna que importa es **Corr con Maestra**. Las
 dos mitades de la tabla, «Sin filtrar» y «Filtrada», no son dos análisis: la
