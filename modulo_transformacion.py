@@ -7,7 +7,7 @@ Antes cada pestaña transformaba las series por su cuenta antes de correlacionar
 * Medición y Skeleton usaban DIFERENCIAS-LOG: log(x) y luego diferencia
   año a año. Es un filtro de alta frecuencia, barato y sin parámetros.
 * Co-Datación usa el método de COFECHA: spline de Cook, índice de razón,
-  logaritmo y modelo autorregresivo.
+  varianza estabilizada, modelo autorregresivo y logaritmo.
 
 Como son transformaciones distintas, el MISMO par de series daba una r
 distinta según la pestaña en que se mirara, sin que nada en pantalla
@@ -50,7 +50,7 @@ DESCRIPCIONES = {
               "Rápido, sin parámetros, sirve con series cortas.\n"
               "Descarta la señal de baja frecuencia."),
     COFECHA: ("El método de COFECHA: spline de Cook, índice de razón,\n"
-              "logaritmo y modelo autorregresivo.\n"
+              "varianza estabilizada, modelo autorregresivo y logaritmo.\n"
               "Es el que hay que usar para comparar con COFECHA\n"
               "y para cofechar contra una cronología."),
 }
@@ -58,7 +58,7 @@ DESCRIPCIONES = {
 
 def transformar(serie: pd.Series, metodo: str = DIFFLOG,
                  rigidez_spline: int = 32, aplicar_log: bool = True,
-                 aplicar_ar: bool = True, max_orden_ar: int = 3) -> pd.Series:
+                 aplicar_ar: bool = True, max_orden_ar: int = 10) -> pd.Series:
     """Deja una serie de anchos lista para correlacionar.
 
     Devuelve una Series indexada por año. Con `difflog` el primer año se

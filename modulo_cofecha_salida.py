@@ -636,9 +636,9 @@ def _parte7(res: dict, fecha: str) -> list[str]:
     L = _titulo("PARTE 7:  ESTADÍSTICOS DESCRIPTIVOS", 7, fecha)
     L.append(" ")
     L.append(" NOTA sobre las columnas FILTRADAS: se calculan sobre el índice"
-             " tras el spline y el modelo autorregresivo,")
-    L.append("      antes del logaritmo. COFECHA informa en esas dos columnas"
-             " valores cerca del doble de estos;")
+             " tras el spline, la estabilización de varianza")
+    L.append("      y el modelo autorregresivo, antes del logaritmo. COFECHA"
+             " informa en esas columnas valores algo mayores;")
     L.append("      la diferencia es de reporte y no afecta a ninguna"
              " correlación ni al marcado de segmentos.")
     L.append(" ")

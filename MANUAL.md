@@ -429,10 +429,10 @@ la tabla aparezcan bajo la columna de la grilla.
 
 **Cómo leer la salida.** La columna que importa es **Corr con Maestra**. Las
 dos mitades de la tabla, «Sin filtrar» y «Filtrada», no son dos análisis: la
-filtrada es sobre el índice después del spline y el modelo AR, antes del
-logaritmo. COFECHA informa esas columnas cerca del doble de estas; es
-diferencia de reporte y no afecta a ninguna correlación ni al marcado de
-segmentos.
+filtrada es la serie que se pone a prueba —índice del spline, con la varianza
+estabilizada y el modelo AR—, antes del logaritmo. COFECHA informa en esas
+columnas valores algo mayores; es diferencia de reporte y no afecta a ninguna
+correlación ni al marcado de segmentos.
 
 La columna **N° Marcas** es por dónde empezar: son los segmentos que cayeron
 bajo el umbral. Ojo con la trampa de siempre —COFECHA marca segmentos también
@@ -445,10 +445,12 @@ el texto, `Ctrl` y la rueda del ratón, o `Ctrl++`, `Ctrl+−` y `Ctrl+0`. El
 tamaño queda guardado.
 
 **Fidelidad y velocidad.** Reimplementado desde el artículo de Holmes (1983) y
-el manual de la DPL, no desde el código de COFECHA. Contra corridas reales de
-seis cronologías, el error medio por serie es de 0,026 en las 348 series
-corridas con segmentos de 50 años, sin ninguna discrepancia en los umbrales de
-0,30 y 0,40. 1600 series en 8,8 segundos, en segundo plano y con
+el manual de la DPL, no desde el código de COFECHA; un paso que el manual no
+menciona, la estabilización de la varianza, se dedujo de la maestra que guarda
+COFECHA 4.04P. Contra corridas reales de seis cronologías, «Corr con Maestra»
+queda a 0,010 de la de COFECHA en promedio sobre 484 series (0,006 con
+segmentos de 50 años), y de los 208 segmentos que marca COFECHA, DPI marca
+193, más 25 que COFECHA no marca. 1600 series en 8,8 segundos, en segundo plano y con
 botón de cancelar.
 
 ---

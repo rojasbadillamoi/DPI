@@ -11,13 +11,15 @@ las cifras contra archivos .OUT reales sin depender del formato.
 
 Procedimiento, igual que COFECHA:
 
-1. Cada serie se estandariza: spline cúbico de suavizado de Cook & Peters
-   (respuesta del 50% a `rigidez_spline` años), log opcional, y modelo
-   autorregresivo de orden elegido por AICc.
+1. Cada serie se estandariza como COFECHA 4.04P: spline cúbico de suavizado
+   de Cook & Peters (respuesta del 50% a `rigidez_spline` años), razón,
+   estabilización de la varianza, modelo autorregresivo de orden elegido por
+   el primer mínimo del AIC, y log opcional (ver `estandarizar_serie`).
 2. Para cada serie se construye un MAESTRO que la EXCLUYE (leave-one-out),
-   promediando las demás con media biweight robusta.
-3. La serie se correlaciona con su maestro en segmentos solapados
-   (por defecto 50 años avanzando 25) y también en toda su extensión.
+   promediando las demás con media aritmética.
+3. La serie se correlaciona con su maestro en toda su extensión (la «Corr
+   with Master» de la Parte 7) y en segmentos solapados (por defecto 50
+   años avanzando 25).
 4. Cada segmento se marca cuando su correlación cae bajo el nivel crítico
    (bandera A) o cuando correlaciona mejor en otra posición (bandera B).
 """
@@ -31,10 +33,14 @@ import modulo_cofecha_nucleo as _nuc
 
 from modulo_codatacion import (
     _spline_cook,
-    _residualizar_indice,
-    _detrend_serie_indice,
+    _ajustar_ar_burg,
     RIGIDEZ_SPLINE_DEFECTO,
 )
+
+# Orden máximo del modelo AR. COFECHA informa órdenes de hasta 7 en las seis
+# cronologías de validación; con 10 de techo el primer mínimo del AIC nunca
+# lo alcanza en ellas.
+ORDEN_AR_MAXIMO_COFECHA = 10
 
 
 # ---------------------------------------------------------------------------
@@ -93,53 +99,167 @@ def nivel_critico(n: int, alfa: float = 0.01) -> float:
 # Estandarización de la colección
 # ---------------------------------------------------------------------------
 
+def _sp(y: np.ndarray, rigidez) -> np.ndarray:
+    return np.asarray(_spline_cook(np.asarray(y, dtype=float),
+                                   nyrs=float(rigidez or RIGIDEZ_SPLINE_DEFECTO),
+                                   f=0.5), dtype=float)
+
+
+def _curva_cofecha(w: np.ndarray, rigidez) -> np.ndarray:
+    """Curva de crecimiento: spline de Cook en escala lineal, SIN piso.
+
+    COFECHA divide por el spline tal cual, aunque baje mucho en un extremo:
+    con la estabilización de varianza que sigue, un índice alto en un año no
+    descompone la serie. DPI ponía un piso en el 10 % de la media (calibrado
+    sin ese paso); con el piso, las 14 series de las seis cronologías cuyo
+    spline baja de ahí se alejaban de la maestra que guarda COFECHA (r hasta
+    0,52), y sin él coinciden (r ≥ 0,9995).
+
+    El piso queda solo para un spline que cruza cero, donde dividir no tiene
+    sentido. Pasa en 3 de 484 series, todas de menos de 60 años, y en ellas no
+    se encontró la regla de COFECHA: con el piso, su serie correlaciona entre
+    0,975 y 0,996 con la de COFECHA.
+    """
+    s = _sp(w, rigidez)
+    if not np.all(np.isfinite(s)) or np.any(s <= 0):
+        pos = w[w > 0]
+        media = float(np.mean(pos)) if pos.size else 1e-6
+        s = np.where(np.isfinite(s), s, media)
+        s = np.maximum(s, 0.10 * media)
+    return s
+
+
+def _estabilizar_varianza(indice: np.ndarray, rigidez) -> np.ndarray:
+    """Estabilización de la varianza del índice, como COFECHA 4.04P.
+
+    Los desvíos respecto de la media se dividen por un spline de sus valores
+    absolutos (de la misma rigidez que el de crecimiento) y se vuelven a
+    escalar. Es el «Stabilize variance» que el manual de la DPL describe para
+    ARSTAN; en la sección de COFECHA no figura, pero está en su maestra.
+
+    Se encontró guardando la maestra (opción 6) de un archivo con dos copias
+    de la misma serie, donde la maestra ES la serie transformada antes del AR.
+    Sobre las 484 series de las seis cronologías de validación
+    (`Validacion/cofecha_transformacion.py`), la transformación de DPI sin
+    este paso correlacionaba 0,90 (mediana) con la de COFECHA; con él, la
+    maestra de COFECHA se reproduce con r > 0,99999 en el 96 % de las series
+    y r > 0,9999 en el 97 %.
+
+    La amplitud no está documentada. Ajustada serie por serie, sale 0,878
+    veces la desviación típica de los desvíos, salvo que eso deje el año más
+    bajo cerca de cero: entonces 0,87 de la amplitud que lo dejaría
+    exactamente en cero. COFECHA 6.06P, el ejecutable suelto, usa 0,99 y 1,0
+    en vez de 0,878 y 0,87; su maestra correlaciona 0,9995 con la de 4.04P.
+    """
+    x = np.asarray(indice, dtype=float)
+    mu = float(np.mean(x))
+    d = x - mu
+    sd = float(np.std(d, ddof=1)) if d.size > 1 else 0.0
+    if not np.isfinite(sd) or sd <= 0:
+        return x.copy()
+    absd = np.abs(d)
+    S = _sp(absd, rigidez)
+    # Guarda: en las seis cronologías este spline nunca baja del 14 % de la
+    # media de |d|, así que el piso del 5 % no cambia nada medido.
+    piso = 0.05 * float(np.mean(absd))
+    S = np.where(np.isfinite(S), np.maximum(S, piso), piso)
+    z = d / S
+    g = 0.878 * sd
+    zmin = float(np.min(z))
+    if zmin < 0 and mu > 0:
+        g = min(g, 0.87 * (-mu / zmin))
+    return mu + g * z
+
+
+def _orden_ar_cofecha(x: np.ndarray, max_orden: int) -> int:
+    """Orden del AR: el PRIMER mínimo local del AIC, entre 1 y `max_orden`.
+
+    Con las varianzas de innovación de Burg sobre la serie ya estabilizada,
+    coincide con el orden que informa COFECHA en 483 de 484 series. El BIC
+    hasta 3 sobre el índice, que DPI usaba, acertaba 375 (77,5 %): se había
+    elegido sobre 36 series y sin la estabilización de varianza.
+    """
+    c = np.asarray(x, dtype=float) - float(np.mean(x))
+    n = len(c)
+    pmax = max(1, min(int(max_orden), n // 4))
+    v = [float(np.dot(c, c) / n)] + [_ajustar_ar_burg(c, p)[1]
+                                     for p in range(1, pmax + 1)]
+    aic = [n * np.log(max(vi, 1e-300)) + 2 * k for k, vi in enumerate(v)]
+    for p in range(1, pmax):
+        if aic[p + 1] >= aic[p]:
+            return p
+    return pmax
+
+
+def _residuos_ar_cofecha(x: np.ndarray, p: int) -> np.ndarray:
+    """Residuos de un AR(p) de Burg, con los valores previos al inicio en la
+    media (sin retropronóstico), devueltos al nivel de la serie."""
+    x = np.asarray(x, dtype=float)
+    m = float(np.mean(x))
+    c = x - m
+    phi, _ = _ajustar_ar_burg(c, p)
+    r = c.copy()
+    for t in range(len(c)):
+        h = [c[t - j - 1] if t - j - 1 >= 0 else 0.0 for j in range(p)]
+        r[t] = c[t] - float(np.dot(phi, h))
+    return r - float(np.mean(r)) + m
+
+
+def _transformar_cofecha(serie_mm: pd.Series, rigidez_spline,
+                         aplicar_ar: bool, max_orden_ar: int):
+    """Serie de anchos → índice estabilizado y, si se pide, filtrado por AR.
+
+    Devuelve (Series sin logaritmo, orden AR). Es la serie «filtrada» que
+    informa la Parte 7 y la base de `estandarizar_serie`.
+    """
+    s = pd.to_numeric(serie_mm, errors="coerce").dropna().astype(float)
+    s = s.sort_index()
+    if s.empty:
+        return s, 0
+    w = s.to_numpy(dtype=float)
+    media = float(np.mean(w))
+    if not np.isfinite(media) or media <= 0:
+        return pd.Series(dtype=float), 0
+    if len(w) < 4:
+        return pd.Series(w / media, index=s.index), 0
+    x = w / _curva_cofecha(w, rigidez_spline)
+    x = _estabilizar_varianza(x, rigidez_spline)
+    orden = 0
+    if aplicar_ar:
+        orden = _orden_ar_cofecha(x, max_orden_ar)
+        x = _residuos_ar_cofecha(x, orden)
+    return pd.Series(x, index=s.index), orden
+
+
 def estandarizar_serie(serie_mm: pd.Series,
                         rigidez_spline: int = RIGIDEZ_SPLINE_DEFECTO,
                         aplicar_log: bool = True,
                         aplicar_ar: bool = True,
-                        max_orden_ar: int = 3):
+                        max_orden_ar: int = ORDEN_AR_MAXIMO_COFECHA):
     """Estandariza una serie como COFECHA y devuelve (índice, orden AR).
 
     Pasos: spline de Cook (quita la tendencia de crecimiento) → índice de
-    razón → log opcional → modelo autorregresivo.
-    """
-    s = pd.to_numeric(serie_mm, errors="coerce").dropna().astype(float)
-    if s.empty:
-        return s, 0
+    razón → estabilización de la varianza → modelo autorregresivo →
+    logaritmo de x + media/6.
 
-    idx = _detrend_serie_indice(s, "spline", rigidez=rigidez_spline)
+    El orden spline → AR → logaritmo es el del manual de la DPL (Holmes
+    1994); la estabilización de varianza no figura ahí y se dedujo de la
+    maestra que guarda COFECHA 4.04P. Contra la Parte 7 de las corridas
+    reales de las seis cronologías de validación (484 series), la correlación
+    con la maestra queda a 0,010 de la de COFECHA (antes 0,037), y a 0,017 en
+    las series de 50 años o menos (antes 0,060). Ver
+    `Validacion/cofecha_receta.py`.
+    """
+    idx, orden = _transformar_cofecha(serie_mm, rigidez_spline, aplicar_ar,
+                                      max_orden_ar)
     if idx.empty:
         return idx, 0
-
-    # ORDEN: spline -> índice -> AR -> logaritmo.
-    #
-    # Es el que describe el manual de la Dendrochronology Program Library
-    # (Holmes 1994): (1) spline y división, (2) "la persistencia de la serie
-    # suavizada se elimina por modelado autorregresivo", (3) "se toma el
-    # logaritmo de cada valor tras sumar una constante de un sexto de la
-    # media". DPI aplicaba el logaritmo ANTES del AR.
-    #
-    # La prueba que lo zanja es el ORDEN DEL MODELO AR, que es un entero y no
-    # admite interpretación. Comparado con las 36 series de cos8.rwl contra la
-    # corrida real de COFECHA:
-    #
-    #   AR sobre el índice (manual):  25 de 36 órdenes coinciden  (69 %)
-    #   AR sobre el logaritmo:        19 de 36                    (53 %)
-    #
-    # Y en el archivo de dos series 88B.rwl, el orden sobre el índice acierta
-    # los dos (2 y 1) mientras que sobre el logaritmo falla los dos (1 y 3).
-    orden = 0
-    if aplicar_ar:
-        idx, orden = _residualizar_indice(idx, max_orden=max_orden_ar,
-                                          devolver_orden=True)
-
     if aplicar_log:
         media = float(idx.mean())
         c = media / 6.0 if media > 0 else 1e-3
         idx = pd.Series(
             np.log(np.maximum(idx.to_numpy(dtype=float) + c, 1e-10)),
             index=idx.index)
-
     return idx, orden
 
 
@@ -463,7 +583,8 @@ def analizar_coleccion(series_mm: dict,
                         largo_segmento: int = 50, avance: int = 25,
                         rigidez_spline: int = RIGIDEZ_SPLINE_DEFECTO,
                         aplicar_log: bool = True, aplicar_ar: bool = True,
-                        max_orden_ar: int = 3, max_desfase: int = 10,
+                        max_orden_ar: int = ORDEN_AR_MAXIMO_COFECHA,
+                        max_desfase: int = 10,
                         alfa: float = 0.01, maestro_robusto: bool = False,
                         progreso=None, cancelado=None) -> dict:
     """Analiza una colección completa al estilo COFECHA.
@@ -526,14 +647,15 @@ def analizar_coleccion(series_mm: dict,
         # COFECHA reporta en la Parte 7 un máximo cercano a 2 y una desviación
         # cercana a 0,4, cifras propias del índice de razón; DPI las sacaba de
         # la serie logarítmica, que vive en otra escala (máximo ~1,6), así que
-        # las dos últimas columnas nunca podían coincidir.
+        # las dos últimas columnas nunca podían coincidir. Es la misma serie
+        # que se pone a prueba, antes del logaritmo. Las columnas de COFECHA
+        # siguen sin reproducirse exactas, pero así quedan más cerca (en las
+        # 484 series de validación, el máximo a 0,24 en vez de 0,30 y la
+        # desviación a 0,073 en vez de 0,096).
         try:
-            idx_r = _detrend_serie_indice(cruda, "spline",
-                                          rigidez=rigidez_spline)
-            if aplicar_ar and not idx_r.empty:
-                idx_r, _o = _residualizar_indice(
-                    idx_r, max_orden=max_orden_ar, devolver_orden=True)
-            filtradas[nombre] = idx_r
+            idx_r, _o = _transformar_cofecha(cruda, rigidez_spline,
+                                             aplicar_ar, max_orden_ar)
+            filtradas[nombre] = idx_r if not idx_r.empty else idx
         except Exception:
             filtradas[nombre] = idx
         if aplicar_ar:
@@ -675,23 +797,24 @@ def analizar_coleccion(series_mm: dict,
                                 "bajan": bj, "suben": sb, "r": rs_})
 
         # ── Correlación con la maestra ──────────────────────────────
-        # COFECHA informa en la Parte 7 la MEDIA DE LAS CORRELACIONES POR
-        # SEGMENTO, no una correlación global sobre todo el solape. DPI
-        # informaba la global, y la diferencia no es cosmética: llegaba a 0,13
-        # en algunas series, magnitud que decide si una serie entra o no a la
-        # cronología.
+        # La «Corr with Master» de la Parte 7 es la correlación de la serie
+        # ENTERA con su maestra, no la media de sus segmentos.
         #
-        # Medido sobre las 36 series de cos8.rwl contra la corrida real:
+        # DPI informó la media de los segmentos desde que, sobre las 36 series
+        # de cos8.rwl, ajustaba mejor (0,0386 contra 0,0519). Pero eso se
+        # midió con la estandarización incompleta, sin la estabilización de
+        # varianza. Con la transformación completa, sobre las 484 series de
+        # las seis cronologías de validación contra sus corridas reales:
         #
-        #                              err medio   err máx   sesgo
-        #   r global (lo anterior)       0.0519     0.131    +0.0136
-        #   media de los segmentos       0.0386     0.115    +0.0009
-        #   media z ponderada por n      0.0399     0.147    +0.0096
+        #                         err medio   sesgo    series <= 50 años
+        #   media de segmentos      0,0216   +0,0085        0,0431
+        #   correlación global      0,0104   -0,0019        0,0165
         #
-        # La media simple de los segmentos no solo ajusta mejor: elimina el
-        # sesgo, que era la señal de que se estaba calculando otra cosa.
-        # También se probó añadir los segmentos anclados al primer y último
-        # año de cada serie, como sugiere el manual, y empeora (0.0405).
+        # y en 600 pares de series de árboles distintos, cada uno corrido en
+        # COFECHA: 0,0419 contra 0,0130. Lo confirma COFECHA mismo: en esas
+        # 484 series, su Parte 7 difiere en 0,019 (media) del promedio de sus
+        # propios segmentos de la Parte 5, y coincide al redondeo solo en el
+        # 26 %.
         rs_seg = [x["r"] for x in segs if np.isfinite(x["r"])]
         r_segmentos = float(np.mean(rs_seg)) if rs_seg else r_maestro
 
@@ -722,8 +845,9 @@ def analizar_coleccion(series_mm: dict,
             "n_anios": int(len(cruda)),
             "n_segmentos": len(segs),
             "n_banderas": sum(1 for s in segs if s.get("bandera")),
-            "r_maestro": r_segmentos,
+            "r_maestro": r_maestro,
             "r_global": r_maestro,
+            "r_segmentos": r_segmentos,
             "media_cruda": float(np.mean(v_cruda)),
             "max_cruda": float(np.max(v_cruda)),
             "min_cruda": float(np.min(v_cruda)),

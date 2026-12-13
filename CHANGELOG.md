@@ -13,10 +13,11 @@ capacidad, con **[nuevo]**.
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
 Cinco agregados pedidos desde el uso, una corrección del informe del
-localizador y tres cambios que salieron de compararlo con COFECHA 4.04P y
-xDateR. Cambian dos cosas por omisión: las candidatas se ordenan por
-probabilidad, y el veredicto del informe usa un umbral sin fuga que además
-mira los segmentos como COFECHA (0.2). La búsqueda misma no cambió: con el
+localizador y cuatro cambios que salieron de compararlo con COFECHA 4.04P y
+xDateR. Cambian tres cosas por omisión: las candidatas se ordenan por
+probabilidad, el veredicto del informe usa un umbral sin fuga que además
+mira los segmentos como COFECHA (0.2), y la pestaña COFECHA estandariza las
+series como COFECHA 4.04P, con un paso que faltaba (0.4). La búsqueda misma no cambió: con el
 orden «por ancho», el de la 2.5.0, la zona y las candidatas son las de
 entonces en 72 de 72 casos.
 
@@ -117,9 +118,9 @@ en la Parte 6 de COFECHA 4.04P en los 2454 casos del benchmark. DPI los
 calculaba solo con los años de la serie dentro de la columna de la grilla, a
 veces 26 de 50, y con tan pocos años algún desfase ganaba por azar: la
 pestaña marcaba B en el 38 % de las series intactas del benchmark, contra el
-13 % de COFECHA. Ahora, 27 %; la diferencia que queda está en los sitios de
-segmentos de 20 y 30 años y viene de la estandarización de series cortas, la
-misma que ya documenta la validación contra COFECHA. La Parte 6 muestra los
+13 % de COFECHA. Con este cambio, 27 %; la diferencia que quedaba estaba en
+los sitios de segmentos de 20 y 30 años y venía de la estandarización, y la
+cerró 0.4 (18 %). La Parte 6 muestra los
 años con que se calculó cada segmento.
 
 Con eso salieron dos detalles más de cómo cuenta COFECHA sus segmentos. Una
@@ -128,17 +129,74 @@ cada columna se cuenta en los años que se pueden contrastar con la maestra,
 no en los años medidos: una serie que empieza antes que todas las demás no se
 evalúa en esos años. El número de segmentos de cada serie coincide ahora con
 el de COFECHA en las 484 series de las seis cronologías de validación (antes,
-478). La correlación con la maestra, que DPI informa como el promedio de sus
-segmentos, sigue a 0,026 de la de COFECHA con segmentos de 50 años.
+478).
 
-## 0.4 El localizador de quiebres, siete veces más rápido
+## 0.4 La pestaña COFECHA estandariza como COFECHA **[fidelidad]**
+
+La transformación de una serie individual correlacionaba 0,90 (mediana) con la
+de COFECHA 4.04P, y la sección 9 daba la brecha por imposible de cerrar sin su
+Fortran. Faltaba un paso. Guardando la maestra (opción 6) de un archivo con dos
+copias de la misma serie, la maestra es la serie transformada antes del AR;
+repetido con las 484 series de las seis cronologías de validación
+(`Validacion/cofecha_transformacion.py`), aparece una estabilización de la
+varianza que el manual de la DPL describe para ARSTAN y no para COFECHA: los
+desvíos respecto de la media se dividen por un spline de 32 años de sus
+valores absolutos y se reescalan. Con ese paso, la maestra de COFECHA se
+reproduce con r > 0,99999 en el 96 % de las series.
+
+Cambian cuatro cosas, y tres revierten decisiones de la sección 1 que se
+habían tomado sobre 36 series con la transformación incompleta:
+
+- **Estabilización de la varianza**, después del índice y antes del AR. La
+  amplitud no está documentada; ajustada serie por serie es 0,878 veces la
+  desviación típica de los desvíos, sin dejar el año más bajo en cero.
+- **Sin piso en el spline** (revierte 1.7). Con la estabilización, un índice
+  alto en un año ya no descompone la serie, y el piso del 10 % alejaba de
+  COFECHA las 14 series cuyo spline baja de ahí (r hasta 0,52; sin piso,
+  ≥ 0,9995). Queda solo para un spline que cruza cero: 3 de 484 series, todas
+  de menos de 60 años, donde no se encontró la regla de COFECHA.
+- **Orden del AR por el primer mínimo local del AIC**, hasta 10, con Burg y
+  sobre la serie estabilizada (revierte 1.3): coincide con el que informa
+  COFECHA en 483 de 484 series. El BIC hasta 3 sobre el índice, en 375.
+- **«Corr con Maestra» es la correlación de la serie entera** con su maestra
+  (revierte 1.6). Lo confirma COFECHA mismo: su Parte 7 difiere en 0,019, en
+  promedio, de la media de sus propios segmentos de la Parte 5. La media de
+  los segmentos sigue en el resultado como `r_segmentos`.
+
+Contra las corridas reales de las seis cronologías
+(`Validacion/cofecha_receta.py`):
+
+| | antes | ahora |
+|---|---|---|
+| error de «Corr con Maestra», 484 series | 0,037 | 0,010 |
+| con segmentos de 20 / 30 / 50 años | 0,095 / 0,059 / 0,026 | 0,018 / 0,022 / 0,006 |
+| series de 50 años o menos | 0,060 | 0,017 |
+| discrepancias en 0,30 / 0,40 | 4 / 16 | 1 / 6 |
+| error por segmento, 3847 de la Parte 5 | 0,044 | 0,012 |
+| segmentos marcados (COFECHA: 208) | 357, 176 en común | 218, 193 en común |
+| intercorrelación de la colección, error | 0,021 | 0,007 |
+
+En 600 pares de series de árboles distintos, cada par corrido en COFECHA, el
+error baja de 0,051 a 0,013. En el benchmark de errores simulados (2454 casos),
+la pestaña toma la misma decisión que COFECHA en el 98,5 % de los casos (antes
+95,5 %) y en el 95,3 % de las series intactas (antes 85,8 %): sus falsos
+positivos bajan de 27 a 18 %, contra el 15 % de COFECHA, con la misma
+sensibilidad, 94 %.
+
+Lo que se nota: cambian «Corr con Maestra» y las banderas de las series cortas
+y de los sitios corridos con segmentos de 20 o 30 años; en colecciones de
+series largas, poco. El método COFECHA de Co-datación usa la misma
+estandarización. El localizador de quiebres no la usa y no cambia. La
+velocidad tampoco: 1600 series en 7,0 s, antes 7,4 s.
+
+## 0.5 El localizador de quiebres, siete veces más rápido
 
 La búsqueda de la partición recorría años y desfases con dos bucles de Python.
 Ahora los evalúa todos a la vez con las mismas cuentas en el mismo orden: el
 resultado es idéntico bit a bit en 3873 series comparadas, y pasa de 9,8 a
 1,4 ms por serie.
 
-## 0.5 Excentricidad de la rodela **[nuevo]**
+## 0.6 Excentricidad de la rodela **[nuevo]**
 
 `🔧 Herramientas → ⊙ Excentricidad de la rodela`. El programa detecta el borde
 de la rodela en la imagen —en un escaneo el fondo es uniforme y el borde se ve
@@ -162,7 +220,7 @@ queda a 2 o 3 píxeles del real. La médula NO se detecta sola: se probó con el
 falló en las cuatro rodelas reales, por las grietas que nacen en ella y los
 límites del duramen, así que se pide en vez de adivinarla.
 
-## 0.6 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
+## 0.7 Quién cofechó, última revisión y ficha para DendroRed **[nuevo]**
 
 En la pestaña Cronología, «Cofechada por» y «Última revisión», que se toma de
 la fecha del archivo de series modificado más recientemente y respeta la que se
@@ -174,12 +232,12 @@ lo que DendroRed entiende por autor. `🌐 Subir a DendroRed` abre su pestaña
 Importar: se sube desde la página y no desde DPI para que valide, avise de
 duplicados y deje deshacer. Necesita la migración 0.5 de DendroRed.
 
-## 0.7 Negativo en los filtros de color **[nuevo]**
+## 0.8 Negativo en los filtros de color **[nuevo]**
 
 `Ctrl+I` o en `🎨 Colores`. Invierte solo lo que se ve, y se recuerda por
 especie y canal como el brillo y el contraste.
 
-## 0.8 Zoom en el informe de COFECHA **[nuevo]**
+## 0.9 Zoom en el informe de COFECHA **[nuevo]**
 
 `A−`, `A+`, `100 %`, `Ctrl++`, `Ctrl+−`, `Ctrl+0` y `Ctrl` + rueda. Cambia el
 tamaño de la letra, así que las columnas siguen alineadas, y queda guardado.
@@ -608,6 +666,9 @@ series, el AR aplicado al índice acierta 25 órdenes y aplicado al logaritmo,
 
 ## 1.3 Criterio BIC para el orden del AR **[fidelidad]**
 
+> Revertido en 2.6.0 (0.4): con la estabilización de varianza, el primer
+> mínimo del AIC acierta 483 de 484 órdenes; el BIC, 375.
+
 Medido contra los órdenes que informa COFECHA:
 
 | criterio | aciertos |
@@ -637,6 +698,9 @@ Contra las 136 correlaciones por segmento de la Parte 5: el sesgo baja de
 
 ## 1.6 «Corr with Master» es la media de los segmentos **[fidelidad]**
 
+> Revertido en 2.6.0 (0.4): con la estandarización completa la correlación
+> global queda a 0,010 de COFECHA y la media de segmentos a 0,022.
+
 DPI informaba una correlación global sobre todo el solape; COFECHA promedia
 las correlaciones por segmento.
 
@@ -649,6 +713,10 @@ Lo que confirma la hipótesis no es solo el error menor: es que **el sesgo
 desaparece**, señal de que se está calculando la misma cantidad.
 
 ## 1.7 Spline en escala lineal con piso **[fidelidad]**
+
+> El piso se quitó en 2.6.0 (0.4), salvo cuando el spline cruza cero: con la
+> estabilización de varianza ya no hace falta, y alejaba a las series que lo
+> tocaban de la maestra de COFECHA.
 
 El spline de Cook se ajusta a la serie cruda. DPI lo ajustaba al logaritmo
 para garantizar positividad, y eso ganaba **mientras el AR estaba mal
@@ -1080,9 +1148,9 @@ medida.
 | Nulo por sustitutas sintéticas | Hasta 39 % de falsos positivos |
 | Quitar la constante del logaritmo | Mejora aislada, empeora de punta a punta |
 | Descartar los primeros residuos del AR | Peor en las dos métricas que importan |
-| Respaldo a la media al estilo dplR en el spline | Error 0,0495 contra 0,0359 |
+| Respaldo a la media al estilo dplR en el spline | Error 0,0495 contra 0,0359 (antes de 2.6.0; ver 0.4) |
 | Maestra biponderada para la fidelidad | Error 0,0423 contra 0,0379 |
-| Primer mínimo del AIC para el orden | 81 %, contra 92 % del BIC |
+| Primer mínimo del AIC para el orden | 81 %, contra 92 % del BIC, sin la estabilización de varianza; con ella es el que va (0.4) |
 | Rigidez o forma del filtro distintas | Cresta plana; el spline de Cook es el mejor |
 | Relleno de extremos del spline | Sin efecto medible |
 | Métodos alternativos de estimación del AR | Burg y mínimos cuadrados dan lo mismo |
@@ -1094,10 +1162,12 @@ medida.
 1. **Las columnas filtradas de la Parte 7.** COFECHA informa el doble de
    varianza y ninguna de siete transformaciones lo reproduce. Documentado en el
    informe; no afecta ningún cálculo.
-2. **El 3 % de la estandarización.** La transformación de una serie individual
-   correlaciona 0,970 con la de COFECHA. Todas las hipótesis estructurales
-   fueron descartadas por medición, incluido el spline. Cerrarlo exigiría el
-   Fortran de COFECHA, que no está distribuido.
+2. **Las series cuyo spline cruza cero.** Cerrado en 2.6.0 lo que se llamaba
+   «el 3 % de la estandarización» (0.4): faltaba la estabilización de
+   varianza. Queda abierta la regla de COFECHA para las series cuyo spline
+   cruza cero, 3 de 484, donde DPI pone un piso del 10 % de la media. Y la
+   amplitud de la estabilización es empírica: 0,878 desviaciones típicas en
+   4.04P; en 6.06P, el ejecutable suelto, 0,99.
 3. **Errores que se cancelan.** Un ausente y un falso en la misma serie se
    detectan menos de la mitad de las veces. Es una limitación del método.
 
