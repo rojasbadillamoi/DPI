@@ -12,7 +12,8 @@ capacidad, con **[nuevo]**.
 
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
-Cinco agregados pedidos desde el uso, dos correcciones del panel de
+Cinco agregados pedidos desde el uso, el historial auditable de la
+co-datación, dos correcciones del panel de
 Co-datación (el informe del localizador y las series que «Buscar errores»
 pisaba), dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
 que se calculaban sobre anchos) y cuatro cambios que salieron de compararlo con
@@ -331,6 +332,34 @@ devolvía una por una. Ahora no se tocan, y el nulo sin fuga agrupa por el
 
 Las cifras del artículo y de la validación no cambian: esos scripts llaman a
 las funciones de búsqueda con su propia colección y no pasan por el panel.
+
+## 0.13 Historial auditable de la co-datación **[nuevo]**
+
+Hasta ahora, de una serie corregida quedaba solo el resultado: no se sabía qué
+anillo se había insertado, contra qué referencia, a partir de qué sugerencia ni
+con qué parámetros. Ahora cada carga y cada cambio a una serie queda registrado
+(`modulo_historial.py`), con:
+
+- qué se hizo y en qué años, y desde qué herramienta: sugerencias del
+  cofechado, editor de anillos (cada inserción o eliminación, con el ancho y el
+  vecino), simulador, tabla de desfases, comparación múltiple, − / +, año base,
+  skeleton, restaurar;
+- los parámetros de la decisión. De una corrección sugerida: referencia, puesto
+  de la candidata, origen (quiebre, zona o búsqueda), diagnóstico, veredicto, r
+  antes y después, ventana, máximo, anclaje, orden de candidatas, largo de
+  segmento y modo COFECHA. De un desfase: r, t de Baillie-Pilcher, GLK, solape y
+  puntaje en esa posición;
+- rango, número de anillos y una huella (SHA-256 abreviado de años y valores)
+  antes y después. Las huellas encadenan los eventos de cada serie: si la
+  cadena se corta, aparece un «cambio sin registrar».
+
+Al cargar se guarda la serie completa, con la ruta y el SHA-256 del archivo.
+Los eventos se escriben a medida que ocurren en un archivo JSON Lines por
+sesión, en la carpeta de datos del usuario, y se exportan desde
+**📜 Historial** a CSV o a JSON completo (versiones de DPI y librerías, eventos,
+y cada serie como se cargó y como está). La cronología exportada lleva en sus
+metadatos los cambios hechos a sus series. Es el registro de valores
+originales, operaciones, parámetros y decisiones que pedía la hoja de ruta.
 
 ---
 

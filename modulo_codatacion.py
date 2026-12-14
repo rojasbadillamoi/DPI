@@ -18,6 +18,7 @@ import pyqtgraph as pg
 import modulo_transformacion as _tr
 import modulo_quiebres as _qb
 import ficha_dendrored as _fd
+import modulo_historial as _hist
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QListWidget, QListWidgetItem,
@@ -4885,6 +4886,17 @@ class DialogoEditarAnillos(QDialog):
         # Copia original para deshacer
         self._anchos_orig = list(self._anchos)
         self._start_orig = self._start_year
+        # Para el historial: cada operación en palabras, y el año de inicio
+        # que dejan solo las operaciones (si al aplicar difiere, el usuario
+        # además corrió la serie a mano).
+        self._ops: list[str] = []
+        self._start_por_ops = self._start_year
+        self._param_sugerencia = None
+        if sugerencia and hasattr(panel_ref, "_parametros_sugerencia"):
+            try:
+                self._param_sugerencia = panel_ref._parametros_sugerencia(sugerencia)
+            except Exception:
+                logger.exception("No se pudieron leer los parámetros de la sugerencia")
 
         layout = QVBoxLayout(self)
 
@@ -5138,16 +5150,21 @@ class DialogoEditarAnillos(QDialog):
         if rb_ant.isChecked() and idx > 0:
             self._anchos[idx-1] += w
             nueva_sel = idx - 1
+            destino = years[idx-1]
         elif rb_post.isChecked() and idx < len(self._anchos)-1:
             self._anchos[idx+1] += w
             nueva_sel = idx
+            destino = years[idx+1]
         else:
             return
         del self._anchos[idx]
+        self._ops.append(f"eliminado el anillo de {years[idx]} "
+                         f"({w:.4f} mm sumados a {destino})")
         # Con corteza anclada la serie pierde un anillo, así que el inicio
         # avanza un año; con médula anclada el inicio se mantiene.
         if self._anclar_corteza():
             self._start_year += 1
+            self._start_por_ops += 1
         self._refrescar_tabla(seleccionar=min(nueva_sel, len(self._anchos)-1))
         self._sincronizar_spins_anio()
         self._actualizar_resumen_edicion()
@@ -5298,11 +5315,15 @@ class DialogoEditarAnillos(QDialog):
 
         self._anchos[vecino] -= ancho_nuevo
         self._anchos.insert(insert_idx, ancho_nuevo)
+        lado = "en" if desplazar_antes else "después de"
+        self._ops.append(f"insertado un anillo {lado} {anio_sel} "
+                         f"({ancho_nuevo:.4f} mm tomados de {years[vecino]})")
         # Si se ancla la corteza, al crecer la serie el inicio retrocede (el
         # último año no se mueve). Si se ancla la médula, el inicio se queda y
         # la serie se extiende hacia el presente.
         if self._anclar_corteza():
             self._start_year -= 1
+            self._start_por_ops -= 1
         self._refrescar_tabla(seleccionar=insert_idx)
         self._sincronizar_spins_anio()
         self._actualizar_resumen_edicion()
@@ -5410,8 +5431,12 @@ class DialogoEditarAnillos(QDialog):
             return
         self._anchos[vecino] -= ancho_nuevo
         self._anchos.insert(insert_idx, ancho_nuevo)
+        lado = "antes de" if rb_antes.isChecked() else "después de"
+        self._ops.append(f"insertado un anillo {lado} {years[idx]} "
+                         f"({ancho_nuevo:.4f} mm tomados de {years[vecino]})")
         if self._anclar_corteza():
             self._start_year -= 1
+            self._start_por_ops -= 1
         self._refrescar_tabla(seleccionar=insert_idx)
         self._sincronizar_spins_anio()
         self._actualizar_resumen_edicion()
@@ -5419,6 +5444,8 @@ class DialogoEditarAnillos(QDialog):
     def _deshacer(self):
         self._anchos = list(self._anchos_orig)
         self._start_year = self._start_orig
+        self._ops.clear()
+        self._start_por_ops = self._start_orig
         self._refrescar_tabla()
         self._sincronizar_spins_anio()
         self._actualizar_resumen_edicion()
@@ -5434,7 +5461,20 @@ class DialogoEditarAnillos(QDialog):
             index=pd.Index(years, name="Anio"),
         )
         if self._panel is not None and hasattr(self._panel, "reemplazar_serie"):
-            self._panel.reemplazar_serie(self._nombre, df_new)
+            ops = list(self._ops)
+            if self._start_year != self._start_por_ops:
+                ops.append(f"inicio corrido a mano de {self._start_por_ops} "
+                           f"a {self._start_year}")
+            p = {"anclaje": "corteza" if self._anclar_corteza() else "médula"}
+            if self._param_sugerencia:
+                p.update(self._param_sugerencia)
+            texto = "; ".join(ops) if ops else "Editada"
+            self._panel.reemplazar_serie(
+                self._nombre, df_new,
+                operacion="corregir" if self._param_sugerencia else "editar",
+                origen=("editor de anillos, desde una sugerencia"
+                        if self._param_sugerencia else "editor de anillos"),
+                descripcion=texto[:1].upper() + texto[1:], parametros=p)
         QMessageBox.information(
             self, "Listo",
             f"Serie '{self._nombre}' actualizada: {len(self._anchos)} anillos, "
@@ -5740,11 +5780,12 @@ class VentanaTablaOffset(QDialog):
 
     def __init__(self, shifts, rs, glks=None, tbps=None, ns=None,
                  serie_a=None, serie_b=None, parent=None,
-                 nombre_serie=None, panel_ref=None):
+                 nombre_serie=None, panel_ref=None, nombre_referencia=None):
         super().__init__(parent)
         self.setWindowTitle("Resultados de Análisis de Desfases")
         self._nombre_serie = nombre_serie
         self._panel_ref = panel_ref
+        self._nombre_referencia = nombre_referencia
         # Si vamos a mostrar gráfico, necesitamos más alto
         if serie_a is not None and serie_b is not None and len(shifts) > 0:
             self.resize(720, 720)
@@ -5767,6 +5808,11 @@ class VentanaTablaOffset(QDialog):
         ns   = ns   if ns   is not None else [0] * len(shifts)
 
         scores = [score_compuesto(r, g, t) for r, g, t in zip(rs, glks, tbps)]
+        # Estadísticos por desfase, para dejar en el historial los del
+        # desfase que se aplique.
+        self._stats_por_desfase = {
+            int(sh): {"r": r, "GLK": g, "t_BP": t, "solape": n, "puntaje": sc}
+            for sh, r, g, t, n, sc in zip(shifts, rs, glks, tbps, ns, scores)}
 
         # Guardar para el botón de alineamiento óptimo. El mejor desfase es
         # el de mayor puntaje compuesto (centro de la banda de búsqueda).
@@ -5913,6 +5959,14 @@ class VentanaTablaOffset(QDialog):
 
         layout.addLayout(fila_btns)
 
+    def _parametros_desfase(self, shift: int) -> dict:
+        p = {"referencia": self._nombre_referencia or getattr(
+            self._panel_ref, "_nombre_cronologia_activa", "")}
+        p.update(self._stats_por_desfase.get(int(shift), {}))
+        if self._mejor_shift_detalle is not None:
+            p["mejor_desfase"] = int(self._mejor_shift_detalle)
+        return p
+
     def _aplicar_desfase_seleccionado(self):
         """Aplica a la serie el desfase de la fila seleccionada, re-datándola
         en el panel principal."""
@@ -5951,7 +6005,9 @@ class VentanaTablaOffset(QDialog):
         if resp != QMessageBox.StandardButton.Yes:
             return
 
-        if self._panel_ref.aplicar_desfase_a_serie(self._nombre_serie, shift):
+        if self._panel_ref.aplicar_desfase_a_serie(
+                self._nombre_serie, shift, origen="tabla de desfases",
+                parametros=self._parametros_desfase(shift)):
             QMessageBox.information(
                 self, "Listo",
                 f"Serie '{self._nombre_serie}' re-datada a "
@@ -6246,6 +6302,7 @@ class DialogoComparacionMultiple(QDialog):
             f"Comparación múltiple vs cronología '{nombre_crono}'")
         self.resize(900, 600)
         self._resultados_originales = resultados
+        self._nombre_crono = nombre_crono
 
         layout = QVBoxLayout(self)
 
@@ -6592,6 +6649,7 @@ class DialogoComparacionMultiple(QDialog):
             parent=self,
             # Para poder aplicar el desfase seleccionado desde el detalle:
             nombre_serie=res.get("nombre_serie"),
+            nombre_referencia=self._nombre_crono,
             panel_ref=self.parent() if hasattr(self.parent(), "series_datos") else None,
         )
         dlg.setWindowTitle(
@@ -6663,12 +6721,20 @@ class DialogoComparacionMultiple(QDialog):
         import datetime as _dt
         anio_actual = _dt.datetime.now().year
         cambios = []          # (nombre, shift, nuevo_ini, nuevo_fin, futuro)
+        parametros = {}       # lo que justificó cada desfase, para el historial
         for row in filas_sel:
             res = self._resolver_res_de_fila(row)
             if res is None:
                 continue
             nombre = res.get("nombre_serie")
             shift = int(res.get("mejor_shift", 0))
+            parametros[nombre] = {
+                "referencia": self._nombre_crono,
+                "r": res.get("mejor_r"), "t_BP": res.get("mejor_tbp"),
+                "GLK": res.get("mejor_glk"), "solape": res.get("mejor_n"),
+                "puntaje": res.get("mejor_score"),
+                "puntaje_en_0": res.get("score_shift0"),
+            }
             df = panel.series_datos.get(nombre)
             if df is None or df.empty:
                 continue
@@ -6713,7 +6779,10 @@ class DialogoComparacionMultiple(QDialog):
 
         # 4. Aplicar usando el método reutilizable del panel
         for nombre, shift, _ini, _fin, _fut in cambios:
-            panel.aplicar_desfase_a_serie(nombre, shift, regraficar=False)
+            panel.aplicar_desfase_a_serie(
+                nombre, shift, regraficar=False,
+                origen="series múltiples vs cronología",
+                parametros=parametros.get(nombre))
 
         # 5. Regraficar una sola vez al final
         if hasattr(panel, "graficar_series"):
@@ -7073,6 +7142,9 @@ class VentanaSkeletonPlot(QWidget):
                     self._panel_cod.series_datos[nombre] = df
                     if hasattr(self._panel_cod, "series_originales"):
                         self._panel_cod.series_originales[nombre] = df.copy()
+                    if hasattr(self._panel_cod, "historial"):
+                        self._panel_cod.historial.registrar_carga(
+                            nombre, df, origen="skeleton plot")
                 enviadas += 1
             except Exception:
                 pass
@@ -7730,7 +7802,10 @@ class VentanaSkeletonPlot(QWidget):
                 and self._flo_nombre_full in self._panel_cod.series_datos
                 and hasattr(self._panel_cod, "reemplazar_serie")):
             self._panel_cod.reemplazar_serie(
-                self._flo_nombre_full, df, regraficar=True)
+                self._flo_nombre_full, df, regraficar=True,
+                operacion="skeleton", origen="skeleton plot",
+                descripcion="Cambios aplicados desde el skeleton plot",
+                parametros={"referencia": getattr(self, "_ref_nombre", "")})
             propagado = " y en Co-Datación"
         self._flo_original = self._flo.copy()
         self._marcar_modificado(False)
@@ -8096,6 +8171,10 @@ class PanelCodatacion(QWidget):
         # Años que cada serie lleva movida con los botones − y + del gráfico.
         self._desfase_manual: dict[str, int] = {}
 
+        # Historial auditable: cada carga y cada cambio a una serie, con sus
+        # parámetros. Se escribe en el archivo de la sesión a medida que pasa.
+        self.historial = _hist.Historial()
+
         # Datos de la correlación móvil (verificar_datacion / buscar_errores)
         self._stats_movil_years: list[float] = []
         self._stats_movil_r: list[float] = []
@@ -8223,9 +8302,18 @@ class PanelCodatacion(QWidget):
         fila_btns.addWidget(btn_anio)
         panel_izq.addLayout(fila_btns)
 
+        fila_exp = QHBoxLayout()
         btn_exp = QPushButton("💾 Exportar Seleccionada")
         btn_exp.clicked.connect(self.exportar_serie_codatada)
-        panel_izq.addWidget(btn_exp)
+        fila_exp.addWidget(btn_exp)
+        btn_hist = QPushButton("📜 Historial")
+        btn_hist.setToolTip(
+            "Historial de cambios de la sesión: cada carga y cada corrección\n"
+            "de anillos o de datación, con los parámetros que la produjeron.\n"
+            "Se exporta a CSV o a JSON (con las series originales).")
+        btn_hist.clicked.connect(self.abrir_historial)
+        fila_exp.addWidget(btn_hist)
+        panel_izq.addLayout(fila_exp)
 
         # Botón directo de comparación múltiple vs cronología activa.
         # Permite al usuario marcar varias series en la lista y compararlas
@@ -9043,6 +9131,7 @@ class PanelCodatacion(QWidget):
                         continue
                     self.series_datos[id_serie] = df_serie.copy()
                     self.series_originales[id_serie] = df_serie.copy()
+                    self.historial.registrar_carga(id_serie, df_serie, ruta=ruta)
                     item = QListWidgetItem(id_serie)
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(Qt.CheckState.Unchecked)
@@ -9390,6 +9479,8 @@ class PanelCodatacion(QWidget):
             return
         self.series_datos[nombre] = df.copy()
         self.series_originales[nombre] = df.copy()
+        self.historial.registrar_carga(nombre, df, ruta=ruta,
+                                       origen="cronología")
         item = QListWidgetItem(nombre)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Unchecked)
@@ -9506,7 +9597,9 @@ class PanelCodatacion(QWidget):
         nombres_set = set(nombres_a_eliminar)
 
         for nombre in nombres_a_eliminar:
-            self.series_datos.pop(nombre, None)
+            df_quitada = self.series_datos.pop(nombre, None)
+            if df_quitada is not None:
+                self.historial.registrar_quitada(nombre, df_quitada)
             self.series_originales.pop(nombre, None)
             self._desfase_manual.pop(nombre, None)
 
@@ -9662,6 +9755,11 @@ class PanelCodatacion(QWidget):
         df_nuevo.index = nuevo_idx
         df_nuevo.sort_index(inplace=True)
 
+        self.historial.registrar(
+            nombre, "anio_base", df, df_nuevo, origen="Editar año base",
+            descripcion=(f"Primer año {anio_medula_actual} → {nuevo_medula} "
+                         f"({delta:+d} años)"),
+            parametros={"desfase": int(delta)})
         self.series_datos[nombre] = df_nuevo
         self.series_originales[nombre] = df_nuevo.copy()
 
@@ -9851,8 +9949,15 @@ class PanelCodatacion(QWidget):
         if nombre is None:
             return
         anio = self.spin_edit_year.value()
+        antes = self.series_datos[nombre]
+        anclaje = self._anclaje_actual()
         self.series_datos[nombre] = aplicar_correccion(
-            self.series_datos[nombre], anio, 1, anclaje=self._anclaje_actual())
+            antes, anio, 1, anclaje=anclaje)
+        self.historial.registrar(
+            nombre, "insertar", antes, self.series_datos[nombre],
+            origen="simulador manual",
+            descripcion=f"Anillo insertado en {anio} (ancho promedio)",
+            parametros={"año": int(anio), "anillos": 1, "anclaje": anclaje})
         self.graficar_series()
 
     def simular_borrar(self):
@@ -9860,8 +9965,15 @@ class PanelCodatacion(QWidget):
         if nombre is None:
             return
         anio = self.spin_edit_year.value()
+        antes = self.series_datos[nombre]
+        anclaje = self._anclaje_actual()
         self.series_datos[nombre] = aplicar_correccion(
-            self.series_datos[nombre], anio, -1, anclaje=self._anclaje_actual())
+            antes, anio, -1, anclaje=anclaje)
+        self.historial.registrar(
+            nombre, "eliminar", antes, self.series_datos[nombre],
+            origen="simulador manual",
+            descripcion=f"Anillo de {anio} eliminado",
+            parametros={"año": int(anio), "anillos": -1, "anclaje": anclaje})
         self.graficar_series()
 
     def abrir_skeleton_plot(self):
@@ -9899,6 +10011,11 @@ class PanelCodatacion(QWidget):
                 f"'{nombre}' no tiene una copia original guardada "
                 "(no se le han aplicado correcciones).")
             return
+        self.historial.registrar(
+            nombre, "restaurar", self.series_datos[nombre],
+            self.series_originales[nombre], origen="Restaurar original",
+            descripcion="Vuelve a la última versión aplicada (deshace lo "
+                        "simulado o probado sin aplicar)")
         self.series_datos[nombre] = self.series_originales[nombre].copy()
         self.graficar_series()
         QMessageBox.information(
@@ -9927,6 +10044,11 @@ class PanelCodatacion(QWidget):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if resp != QMessageBox.StandardButton.Yes:
             return
+        self.historial.registrar(
+            nombre, "restaurar", self.series_datos[nombre],
+            self.series_originales[nombre],
+            origen="sugerencias del cofechado",
+            descripcion="Restablecida a la última versión aplicada")
         self.series_datos[nombre] = self.series_originales[nombre].copy()
         self._limpiar_preview()
         self._sugerencias.clear()
@@ -10186,7 +10308,7 @@ class PanelCodatacion(QWidget):
         else:
             self.lbl_desfase.setText(nombre)
 
-    def _mover_serie(self, delta: int):
+    def _mover_serie(self, delta: int, origen: str = "botones − / +"):
         """Mueve la serie seleccionada `delta` años (− pasado, + presente).
 
         Las dos copias se mueven por igual, cada una con sus propios valores:
@@ -10198,6 +10320,7 @@ class PanelCodatacion(QWidget):
             return
         if self._prueba_activa and self._prueba_nombre == nombre:
             self._descartar_prueba(silencioso=True)
+        antes = self.series_datos.get(nombre)
         for copias in (self.series_datos, self.series_originales):
             if nombre in copias:
                 df = copias[nombre].copy()
@@ -10205,6 +10328,11 @@ class PanelCodatacion(QWidget):
                 copias[nombre] = df
         self._desfase_manual[nombre] = (
             self._desfase_manual.get(nombre, 0) + delta)
+        if antes is not None and nombre in self.series_datos:
+            self.historial.registrar(
+                nombre, "mover", antes, self.series_datos[nombre],
+                origen=origen, descripcion=f"Movida {delta:+d} años",
+                parametros={"años": int(delta)})
         self._cache_comparacion = None
         # Una sugerencia guarda la serie corregida con los años que tenía:
         # aplicarla ahora la devolvería a la datación de antes.
@@ -10219,7 +10347,8 @@ class PanelCodatacion(QWidget):
     def _volver_desfase(self):
         nombre = self._serie_a_mover()
         if nombre is not None:
-            self._mover_serie(-self._desfase_manual.get(nombre, 0))
+            self._mover_serie(-self._desfase_manual.get(nombre, 0),
+                              origen="volver a la datación cargada")
 
     def _refrescar_cofechado(self):
         """Recalcula la correlación móvil tras mover una serie.
@@ -10337,6 +10466,12 @@ class PanelCodatacion(QWidget):
                 col_val = df.columns[0]
             df_serie = pd.DataFrame({"Ancho_mm": df[col_val]}, index=df.index)
             df_serie = df_serie.dropna()
+            m = self.meta_cronologia
+            self.historial.registrar_generada(nombre_lista, df_serie, parametros={
+                k: m.get(k) for k in ("tipo_cronologia", "metodo_estandarizacion",
+                                      "aplicar_log", "agregacion", "n_series",
+                                      "columna_valor")
+                if m.get(k) is not None})
 
             if nombre_lista in self.series_datos:
                 self.series_datos[nombre_lista] = df_serie
@@ -10611,6 +10746,7 @@ class PanelCodatacion(QWidget):
         # Guardar para la tabla de detalle (año de término, alineamiento,
         # aplicar desfase). n_m es la primera serie marcada (la que se data).
         self._offset_nombre_a = n_m
+        self._offset_nombre_b = n_t
         self._offset_serie_a_raw = serie_a_raw
         self._offset_serie_b_raw = serie_b_raw
 
@@ -10785,7 +10921,9 @@ class PanelCodatacion(QWidget):
     # ── Comparación múltiple directa contra cronología ────────────────────
 
     def aplicar_desfase_a_serie(self, nombre: str, shift: int,
-                                 regraficar: bool = True) -> bool:
+                                 regraficar: bool = True, *,
+                                 origen: str = "tabla de desfases",
+                                 parametros: dict | None = None) -> bool:
         """Re-data UNA serie sumando `shift` a su índice de años.
 
         Reutilizable desde la tabla de comparación múltiple y desde la
@@ -10801,6 +10939,11 @@ class PanelCodatacion(QWidget):
             return False
         df_new = df.copy()
         df_new.index = df_new.index + int(shift)
+        p = {"desfase": int(shift)}
+        p.update(parametros or {})
+        self.historial.registrar(
+            nombre, "desfase", df, df_new, origen=origen,
+            descripcion=f"Re-datada {int(shift):+d} años", parametros=p)
         self.series_datos[nombre] = df_new
         if hasattr(self, "series_originales"):
             self.series_originales[nombre] = df_new.copy()
@@ -10810,16 +10953,40 @@ class PanelCodatacion(QWidget):
         return True
 
     def reemplazar_serie(self, nombre: str, df_nuevo: pd.DataFrame,
-                          regraficar: bool = True):
+                          regraficar: bool = True, *,
+                          operacion: str = "editar",
+                          origen: str = "editor de anillos",
+                          descripcion: str = "",
+                          parametros: dict | None = None):
         """Reemplaza por completo los datos de una serie (usado por el
         editor de anillos, que cambia anchos y/o cantidad de anillos).
         Invalida la caché de comparación y regrafica."""
+        self.historial.registrar(
+            nombre, operacion, self.series_datos.get(nombre), df_nuevo,
+            origen=origen, descripcion=descripcion, parametros=parametros)
         self.series_datos[nombre] = df_nuevo.copy()
         if hasattr(self, "series_originales"):
             self.series_originales[nombre] = df_nuevo.copy()
         self._cache_comparacion = None
         if regraficar:
             self.graficar_series()
+
+    def abrir_historial(self):
+        """Muestra el historial de la sesión (filtrado a la serie
+        seleccionada, si hay una)."""
+        from dialogo_historial import DialogoHistorial
+        if not self.historial.eventos():
+            QMessageBox.information(
+                self, "Historial vacío",
+                "Todavía no hay nada en el historial de esta sesión: se llena "
+                "al cargar series y al corregirlas.")
+            return
+        dlg = DialogoHistorial(
+            self.historial, self.series_datos, parent=self,
+            carpeta_inicial=_ultima_carpeta(),
+            serie_inicial=self._serie_seleccionada(),
+            al_exportar=_ultima_carpeta)
+        dlg.exec()
 
     def _abrir_editor_anillos_marcada(self):
         """Abre el editor de anillos para la serie marcada (exactamente
@@ -11167,6 +11334,7 @@ class PanelCodatacion(QWidget):
             parent=self,
             nombre_serie=getattr(self, "_offset_nombre_a", None),
             panel_ref=self,
+            nombre_referencia=getattr(self, "_offset_nombre_b", None),
         )
         dialogo.exec()
 
@@ -11283,6 +11451,7 @@ class PanelCodatacion(QWidget):
             # Si el anclaje recomendado difiere del elegido, se avisa en el
             # texto del diagnóstico.
             anclaje_usar = diag.get("anclaje_sugerido", anclaje_usar)
+        self._anclaje_busqueda = anclaje_usar
 
         coleccion_std = self._coleccion_para_nulo(transformar_prob)
         self._informe_actual = {}
@@ -12002,6 +12171,47 @@ class PanelCodatacion(QWidget):
             except Exception:
                 pass
 
+    def _parametros_sugerencia(self, sug: dict) -> dict:
+        """Qué produjo una sugerencia: la referencia, los parámetros de la
+        búsqueda, el diagnóstico y lo que mejora la correlación. Va al
+        historial junto con la corrección aplicada."""
+        p = {
+            "referencia": getattr(self, "_nombre_referencia", ""),
+            "año": int(sug["anio"]), "anillos": int(sug["delta"]),
+            "anclaje": getattr(self, "_anclaje_busqueda", self._anclaje_actual()),
+            "r_antes": sug.get("r_antes"), "r_despues": sug.get("r_tras"),
+            "delta_r": sug.get("delta_r"),
+            "candidata": sug.get("origen", "búsqueda por correlación"),
+        }
+        try:
+            k = next(i for i, x in enumerate(self._sugerencias) if x is sug
+                     or (x.get("anio") == sug.get("anio")
+                         and x.get("delta") == sug.get("delta")))
+            p["puesto"] = f"{k + 1} de {len(self._sugerencias)}"
+        except StopIteration:
+            pass
+        if "confiable" in sug:
+            p["confiable"] = bool(sug.get("confiable"))
+        if getattr(self, "_sugerencias_es_marginal", False):
+            p["marginal"] = True
+        diag = getattr(self, "_diagnostico_datacion", None) or {}
+        if diag.get("diagnostico"):
+            p["diagnostico"] = diag["diagnostico"]
+        inf = (getattr(self, "_informe_actual", None) or {}).get("informe") or {}
+        if inf.get("veredicto"):
+            p["veredicto"] = inf["veredicto"]
+        p["orden_candidatas"] = self._orden_candidatas()
+        p["ventana"] = int(self.spin_ventana.value())
+        p["max_correccion"] = int(self.spin_max_corr.value())
+        p["segmento_cofecha"] = self._largo_segmento_cofecha()
+        p["modo_cofecha"] = bool(self.btn_modo_cofecha.isChecked())
+        if p["modo_cofecha"]:
+            p.update({f"cofecha_{k}": v for k, v in self._modo_cofecha_params.items()})
+        n_nulo = len(getattr(self, "_series_nulo", {}) or {})
+        if n_nulo:
+            p["series_de_contraste"] = n_nulo
+        return p
+
     def aplicar_correccion_seleccionada(self):
         """Aplica la corrección a la serie REAL, tras confirmar exactamente
         qué datos se modifican. Ofrece hacerlo conservando el ancho (editor)
@@ -12060,6 +12270,18 @@ class PanelCodatacion(QWidget):
             # Automático: comprometer la serie corregida (ancho promedio).
             df_corr = sug.get("df_corregido")
             if df_corr is not None:
+                antes = (self._prueba_backup
+                         if self._prueba_activa and self._prueba_backup is not None
+                         else self.series_datos[nombre])
+                delta = int(sug["delta"])
+                accion = (f"{delta} anillo(s) insertado(s) en {int(sug['anio'])} "
+                          "(ancho promedio)" if delta > 0 else
+                          f"{-delta} anillo(s) eliminado(s) en {int(sug['anio'])}")
+                self.historial.registrar(
+                    nombre, "corregir", antes, df_corr,
+                    origen="sugerencias del cofechado",
+                    descripcion=accion[:1].upper() + accion[1:],
+                    parametros=self._parametros_sugerencia(sug))
                 self.series_datos[nombre] = df_corr.copy()
             self.series_originales[nombre] = self.series_datos[nombre].copy()
             # Limpiar estado de prueba (ya comprometido)
@@ -13438,6 +13660,14 @@ class VentanaCronologia(QWidget):
             _exportar_cronologia_df(self.cronologia_df, ruta)
             meta = dict(self.cronologia_meta)
             meta["archivo"] = os.path.basename(ruta)
+            # Los cambios hechos en esta sesión a las series que forman la
+            # cronología viajan con ella (sin los valores; esos van en la
+            # exportación completa del historial).
+            hist = getattr(self._panel, "historial", None)
+            if hist is not None:
+                cambios = hist.para_metadatos(meta.get("series_usadas") or [])
+                if cambios:
+                    meta["historial"] = cambios
             _guardar_metadatos_cronologia(ruta, meta)
             QMessageBox.information(self, "OK", f"Cronología exportada:\n{ruta}")
         except Exception as exc:

@@ -372,6 +372,34 @@ Esta es la parte que distingue a DPI, y conviene seguirla en orden.
 Las correcciones se aplican **en memoria**: puedes probar el efecto en la
 correlación móvil sin tocar los archivos del disco.
 
+### El historial de cambios
+
+Todo lo que le pasa a una serie en Co-datación queda anotado: con qué archivo
+entró, cada anillo insertado o eliminado, cada re-datación (desfase, − / +, año
+base), lo hecho en el editor de anillos o en el skeleton, y las restauraciones.
+De una corrección sugerida quedan también la referencia, el puesto de la
+candidata en la tabla, el diagnóstico y el veredicto del informe, la r antes y
+después, y los parámetros de la búsqueda (ventana, máximo, anclaje, orden de las
+candidatas, largo de segmento y modo COFECHA). **📜 Historial**, al lado de
+«Exportar Seleccionada», lo muestra; si hay una serie seleccionada, abre con esa.
+
+Cada evento guarda una **huella** de los años y valores de la serie antes y
+después. Si el «antes» de un cambio no calza con el «después» del anterior, la
+serie cambió por un camino que el historial no vio, y aparece en rojo como
+**cambio sin registrar**.
+
+Se exporta de dos formas. El **CSV** es la tabla, para leer o adjuntar. El
+**JSON completo** agrega las versiones de DPI, Python, numpy y pandas, y cada
+serie tal como se cargó y como está ahora: con eso se puede rehacer o revisar
+cualquier corrección sin el archivo original. Al exportar una cronología, sus
+metadatos (el `.json` oculto que la acompaña) llevan los cambios hechos a sus
+series en la sesión.
+
+Además, DPI escribe el historial a medida que ocurre en un archivo por sesión
+(`~/.local/share/moicedrus-dpi/historial` en Linux, `%APPDATA%\moicedrus-dpi\historial`
+en Windows), así que no se pierde si el programa se cierra sin aviso. «📂
+Carpeta de sesiones» la abre; esos archivos se pueden borrar cuando quieras.
+
 ### Qué tan confiable es
 
 Con errores introducidos en años conocidos sobre cuatro especies:
