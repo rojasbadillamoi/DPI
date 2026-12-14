@@ -23,9 +23,9 @@ AppName=Dendro Pixel Interface
 AppVersion=2.6.0
 AppVerName=Dendro Pixel Interface 2.6.0
 AppPublisher=Moisés E. Rojas-Badilla
-AppPublisherURL=https://github.com/MoiCedrus
-AppSupportURL=https://github.com/MoiCedrus/DPI/issues
-AppUpdatesURL=https://github.com/MoiCedrus/DPI/releases
+AppPublisherURL=https://github.com/rojasbadillamoi
+AppSupportURL=https://github.com/rojasbadillamoi/DPI/issues
+AppUpdatesURL=https://github.com/rojasbadillamoi/DPI/releases
 
 ; Identificador único del programa (generado automáticamente, no cambiar)
 AppId={{A3F7B2C1-4E89-4D02-9F6A-1B3C8E5D7A20}
