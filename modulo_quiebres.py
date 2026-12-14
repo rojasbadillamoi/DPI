@@ -736,8 +736,13 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
         # «sube» solo si de verdad sube: con series bien fechadas la mejor
         # partición puede dejar este tramo PEOR que sin corregir, y el texto
         # decía igual que subía.
-        verbo = ("sube a" if np.isfinite(t["r"]) and np.isfinite(t["r_sin_corregir"])
-                 and t["r"] > t["r_sin_corregir"] else "baja a")
+        # Se compara lo que se escribe, con dos decimales: 0,3195 → 0,3236
+        # decía «r = 0.32 sin corregir, sube a r = 0.32».
+        _r1 = round(float(t["r"]), 2) if np.isfinite(t["r"]) else np.nan
+        _r0 = (round(float(t["r_sin_corregir"]), 2)
+               if np.isfinite(t["r_sin_corregir"]) else np.nan)
+        verbo = ("sube a" if np.isfinite(_r1) and np.isfinite(_r0) and _r1 > _r0
+                 else "queda en" if _r1 == _r0 else "baja a")
         partes.append(
             f"De {t['inicio']} a {t['fin']}: r = {t['r_sin_corregir']:.2f} "
             f"sin corregir, {verbo} {txt_c} al correr el tramo "
