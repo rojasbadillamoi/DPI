@@ -1,7 +1,8 @@
 """
 modulo_intensidad.py — Extracción de Blue/Red/Green Intensity (BI/RI/GI)
 
-Implementa el método de Maxwell et al. (2017) y CooRecorder:
+Mide la intensidad del azul (McCarroll et al., 2002; Rydval et al., 2014)
+y la de los otros canales, como CooRecorder:
   - Recorre el camino medido segmento a segmento
   - Promedia los píxeles del canal en una banda perpendicular al camino
   - Agrega por anillo: mean, min, max de cada canal (R, G, B)
@@ -9,10 +10,15 @@ Implementa el método de Maxwell et al. (2017) y CooRecorder:
   - Los quiebres (es_salto="espacio"/"quiebre_ini") se excluyen del promedio
     pero no cortan el anillo
 
-Referencia:
-  Maxwell, J.T. et al. (2017). Blue intensity: A pilot study to develop
-  a new proxy for reconstructing past climate from tree rings.
-  Dendrochronologia, 44, 1-7.
+Referencias:
+  McCarroll, D., Pettigrew, E., Luckman, A., Guibal, F., Edouard, J.-L.
+  (2002). Blue reflectance provides a surrogate for latewood density of
+  high-latitude pine tree rings. Arctic, Antarctic, and Alpine Research
+  34, 450-453. https://doi.org/10.1080/15230430.2002.12003516
+  Rydval, M., Larsson, L.-Å., McGlynn, L., Gunnarson, B.E., Loader, N.J.,
+  Young, G.H.F., Wilson, R. (2014). Blue intensity for dendroclimatology:
+  should we have the blues? Experiments from Scotland. Dendrochronologia
+  32, 191-204. https://doi.org/10.1016/j.dendro.2014.04.003
 """
 
 import math
@@ -300,7 +306,8 @@ class DialogoConfigBI(QDialog):
         layout.addWidget(QLabel(
             "Extrae la intensidad de los canales R, G, B y Gray\n"
             "a lo largo del radio medido, anillo por anillo.\n"
-            "Compatible con el método de Maxwell et al. (2017)."
+            "La intensidad del azul sigue a McCarroll et al. (2002)\n"
+            "y a Rydval et al. (2014)."
         ))
 
         grp = QGroupBox("Parámetros de muestreo")
@@ -470,7 +477,7 @@ class DialogoGuardarBI(QDialog):
         ("G",    "Green Intensity (GI)"),
         ("R",    "Red Intensity (RI)"),
         ("Gray", "Gray Intensity (densidad)"),
-        ("B_R",  "B/R — ratio azul/rojo (proxy climático, Maxwell 2017)"),
+        ("B_R",  "B/R — cociente azul/rojo"),
         ("B_G",  "B/G — ratio azul/verde"),
     ]
 

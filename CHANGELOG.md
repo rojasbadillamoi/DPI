@@ -448,6 +448,16 @@ el 2 % de las series sanas, el 4 a 6 % de las que tienen un error, el 38 a
 40 % de las que tienen 2 o 3 (casi siempre porque son 3) y el 67 a 70 % de las
 que tienen 4 a 6.
 
+## 0.16 La referencia de la intensidad del azul **[error]**
+
+El módulo de intensidad, el README y el manual citaban «Maxwell et al. (2017),
+Blue intensity: a pilot study…, Dendrochronologia 44, 1–7». Ese artículo no
+existe: el DOI que lo acompañaba es de otro trabajo (Chun et al., 2017, sobre
+precipitación diaria). Ahora se citan McCarroll et al. (2002), que propuso la
+intensidad del azul como sustituto de la densidad de la madera tardía, y
+Rydval et al. (2014), que la midió con CooRecorder y comparó sus variantes. El
+cálculo no cambia.
+
 ---
 
 # 0. Versión 2.5.0 — lectura y unión de archivos, y localizador de quiebres

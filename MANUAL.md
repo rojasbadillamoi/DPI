@@ -738,8 +738,8 @@ negativo · rueda del ratón zoom · botón central pan
 
 Si tu trabajo se apoya en los métodos, cita también las fuentes originales:
 Holmes (1983) para el control de calidad, Cook y Peters (1981) para el spline,
-Grissino-Mayer (2001) para el uso de COFECHA, y Maxwell et al. (2017) si usas
-intensidad de madera.
+Grissino-Mayer (2001) para el uso de COFECHA, y McCarroll et al. (2002) y
+Rydval et al. (2014) si usas intensidad de madera.
 
 ---
 

@@ -153,7 +153,7 @@ El botón `🔍 Auto-detectar EW/LW` procesa todos los anillos del radio activo 
 
 ### 🎨 Intensidad de Madera
 
-Implementa el método de **Blue Intensity** (Maxwell et al., 2017), extensible a los canales Rojo (RI), Verde (GI) y Gris.
+Mide la **intensidad del azul** (Blue Intensity; McCarroll et al., 2002; Rydval et al., 2014), y del mismo modo la de los canales rojo (RI), verde (GI) y gris.
 
 **Cálculo por anillo:**
 
@@ -650,9 +650,11 @@ DPI está diseñado para usarse junto a CooRecorder o como alternativa:
 
 ## Referencia científica
 
-El módulo de intensidad de madera está basado en:
+El módulo de intensidad de madera se basa en:
 
-> Maxwell, J.T., Harley, G.L., Matheus, T.J., Van Aken, B.L., Au, T.F., & Robeson, S.M. (2017). *Blue intensity: A pilot study to develop a new proxy for reconstructing past climate from tree rings.* Dendrochronologia, 44, 1–7. https://doi.org/10.1016/j.dendro.2017.01.003
+> McCarroll, D., Pettigrew, E., Luckman, A., Guibal, F., & Edouard, J.-L. (2002). *Blue reflectance provides a surrogate for latewood density of high-latitude pine tree rings.* Arctic, Antarctic, and Alpine Research, 34, 450–453. https://doi.org/10.1080/15230430.2002.12003516
+
+> Rydval, M., Larsson, L.-Å., McGlynn, L., Gunnarson, B.E., Loader, N.J., Young, G.H.F., & Wilson, R. (2014). *Blue intensity for dendroclimatology: should we have the blues? Experiments from Scotland.* Dendrochronologia, 32, 191–204. https://doi.org/10.1016/j.dendro.2014.04.003
 
 ---
 
