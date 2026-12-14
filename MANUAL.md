@@ -243,29 +243,67 @@ reimportas el `.rwl`.
 El progreso se guarda solo mientras mides, en un archivo lateral junto a la
 imagen. Si se cierra el programa, al reabrir la imagen está todo.
 
-### Excentricidad de la rodela
+### Excentricidad e inclinación de la rodela
 
-`🔧 Herramientas → ⊙ Excentricidad de la rodela` abre la rodela con su
-**borde** (verde) y su **centro** (azul) ya puestos: en un escaneo el borde se
-ve solo. Si no calzan, arrastra los puntos; si la rodela está sobre un fondo de
-color parecido y el borde no sale, usa «Marcar el borde a mano»: clics
-alrededor del borde, en orden, y vuelves a pulsar el botón para terminar. La
-**médula** (roja) sale del inicio de los radios que hayas guardado; si no hay,
-activa «Marcar la médula» y haz clic sobre ella. La rueda del ratón acerca la
-imagen.
+`🔧 Herramientas → ⊙ Excentricidad de la rodela` abre la rodela con un panel
+**Qué calcular**: cuatro análisis que se marcan por separado, porque responden
+preguntas distintas y necesitan datos distintos. Lo que no se puede calcular
+con lo medido aparece desactivado y dice qué falta; si solo se pudo medir un
+radio, se aplica lo que se puede. «❓ Qué calcula cada análisis y cómo se lee»
+lo explica dentro del programa.
 
-A la derecha aparecen:
+| Análisis | Necesita | Entrega |
+|---|---|---|
+| Forma de la rodela | el borde | excentricidad de la elipse ajustada (0 = círculo), razón de ejes, diámetros mayor y menor |
+| Posición de la médula | el borde y la médula | dónde está la médula: 0 centrada, 1 en el borde, y hacia qué lado |
+| Forma y médula año a año | tres radios o más desde la médula | las mismas medidas con el borde de cada año |
+| Año de inclinación | dos radios o más | el año en que un lado empezó a crecer más que el otro, y qué tan claro es |
 
-- **La forma**: la elipse ajustada al borde, con su excentricidad (0 es un
-  círculo) y la razón entre sus ejes, y los diámetros extremos por el centro.
-- **La médula**: a qué fracción del camino entre el centro y el borde está
-  (0 en el centro, 1 en el borde) y hacia dónde. Se mide sobre el borde real,
-  no sobre la elipse, para que una rodela lobulada no la desvíe.
+**Borde y médula.** El **borde** (verde) y el **centro** (azul) los pone el
+programa: en un escaneo el borde se ve solo. Si no calzan, arrastra los puntos;
+si la rodela está sobre un fondo de color parecido y el borde no sale, usa
+«Marcar el borde a mano»: clics alrededor del borde, en orden, y vuelves a
+pulsar el botón para terminar. La **médula** (roja) sale del inicio de los
+radios guardados; si no hay, pulsa «Marcar la médula» y haz clic sobre ella.
+La posición de la médula se mide sobre el borde real, no sobre la elipse, para
+que una rodela lobulada no la desvíe. Si solo marcas el año de inclinación, el
+programa no busca el borde.
 
-No hacen falta radios. Si guardaste **dos radios opuestos**, se agrega la serie
-anual (a − b)/(a + b) (Braam et al., 1987) y su versión acumulada. Lo que
-corrijas queda guardado con la imagen; se exportan la tabla y la imagen con el
-contorno.
+**Año de inclinación.** Un árbol inclinado forma madera de reacción y crece
+más de un lado: en coníferas pendiente abajo, en latifoliadas pendiente arriba.
+El índice (a − b)/(a + b) compara año por año el radio ancho (a, el más largo)
+con otro (b): vale 0 si crecen igual y sube cuando a crece más. Un aumento
+brusco marca el año de la inclinación (Braam et al., 1987). Puedes elegir el
+par:
+
+- **El ancho y uno perpendicular**, a unos 90°: el original de Braam. No
+  necesita el lado estrecho, que en una rodela excéntrica casi nunca se puede
+  medir (Tumajer y Treml, 2013).
+- **El ancho y el opuesto**: usa el lado estrecho, si se pudo medir. El cambio
+  se marca más, porque ese lado además crece menos. Equivale al índice de
+  Alestalo (1971).
+- **Todos los pares**: prueba cada par y muestra el de cambio más claro.
+  Sirve cuando no sabes hacia dónde se inclinó el árbol o el cambio no se ve a
+  simple vista.
+
+El año es el de mayor diferencia entre la media del índice en los 10 años
+desde ese año y en los 10 anteriores (la ventana se cambia). La **p** dice con
+qué frecuencia una serie sin inclinación, con la misma variación y persistencia
+de un año al siguiente, da un aumento así de grande en algún año; con varios
+pares se corrige además por haber elegido el mejor. Menos de 0,05: cambio
+claro; de 0,05 a 0,10: posible; más: no se distingue de la variación normal.
+Sobre la imagen, el radio ancho del par se pinta naranjo y el otro celeste.
+
+Qué tan preciso es: en pares simulados con el ruido de rodelas reales, con el
+lado ancho creciendo un 80 % más desde un año conocido, el año quedó a ±3 del
+verdadero en 33 de 40, tanto si la inclinación duraba como si se pasaba en 15
+años; sin inclinación, p < 0,05 salió en 1 de 100. Con un aumento del 40 % el
+año se pierde la mitad de las veces. Úsalo para saber dónde mirar, y confírmalo
+con la madera de reacción.
+
+Lo que corrijas queda guardado con la imagen. Se exportan un resumen con lo
+marcado, la serie anual (`_anual.csv`: el índice del par y la forma y la médula
+año a año) y, si se probaron varios pares, uno por par (`_pares.csv`).
 
 ---
 

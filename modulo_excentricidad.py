@@ -21,9 +21,13 @@ a lo largo de cada radio es la suma de los anchos medidos hasta ese año. Esa
 serie anual muestra cuándo empezó el crecimiento a ser excéntrico, que es lo
 que interesa al estudiar inclinación, madera de reacción o competencia.
 
-Para dos radios opuestos se da además el índice clásico de la
-dendrogeomorfología, (a − b)/(a + b) sobre los anchos de cada año
-(Braam et al., 1987), con su versión acumulada sobre los radios.
+AÑO DE INCLINACIÓN. Con dos radios se calcula, año por año, el índice
+(a − b)/(a + b) entre el radio ancho (a) y otro (b); un aumento brusco marca
+el año en que el árbol se inclinó. En el original de Braam et al. (1987) b es
+un radio perpendicular a la inclinación, porque en el lado estrecho los
+anillos suelen ser tan finos que no se pueden medir (Tumajer y Treml, 2013).
+Con un radio opuesto el índice equivale al de Alestalo (1971), reescalado.
+Con más radios se prueban todos los pares y se elige el de cambio más claro.
 
 Las posiciones se toman de los caminos medidos en la imagen (en píxeles) y
 los anchos de lo medido (en mm). La médula es el extremo interno de cada
@@ -237,7 +241,10 @@ def radios_opuestos(radios: list[dict]):
 
 
 def indice_par(ra: dict, rb: dict) -> pd.DataFrame:
-    """Índice (a − b)/(a + b) de dos radios, año por año (Braam et al. 1987).
+    """Índice (a − b)/(a + b) de dos radios, año por año.
+
+    Es el de Braam et al. (1987) si `rb` es perpendicular a la inclinación, y
+    el de Alestalo (1971) reescalado (2·a/(a + b) − 1) si es el opuesto.
 
     `anual` usa los anchos de cada año: dice en qué años un lado creció más
     que el otro. `acumulado` usa los radios hasta ese año: dice cuánto se ha
@@ -257,6 +264,181 @@ def indice_par(ra: dict, rb: dict) -> pd.DataFrame:
         "anual": (a - b) / suma,
         "acumulado": (ca.loc[comunes] - cb.loc[comunes]) / sum_c,
     })
+
+
+# ---------------------------------------------------------------------------
+# Año de inclinación
+# ---------------------------------------------------------------------------
+# Cómo se elige el par de radios. «ancho» es siempre el radio más largo: en
+# coníferas es el lado de la madera de compresión (pendiente abajo) y en
+# latifoliadas el de la madera de tensión (pendiente arriba), así que no hace
+# falta saber hacia dónde estaba la pendiente.
+MODOS_PAR = {
+    "perpendicular": "El ancho y uno perpendicular (Braam, original)",
+    "opuesto": "El ancho y el opuesto (variante)",
+    "todos": "Todos los pares: el de cambio más claro",
+}
+MODO_PAR_DEFECTO = "perpendicular"
+TOLERANCIA_ANGULO = 30.0      # «perpendicular» es 90 ± 30°; «opuesto», ≥ 150°
+VENTANA_INCLINACION = 10      # años antes y después del cambio
+N_SUSTITUTAS = 199
+
+
+def angulo_entre(ra: dict, rb: dict) -> float:
+    """Ángulo entre dos radios, de 0 a 180°."""
+    return float(abs((ra["angulo"] - rb["angulo"] + 180) % 360 - 180))
+
+
+def tipo_de_par(angulo: float) -> str:
+    if abs(angulo - 90) <= TOLERANCIA_ANGULO:
+        return "perpendicular"
+    if angulo >= 180 - TOLERANCIA_ANGULO:
+        return "opuesto"
+    return "otro ángulo"
+
+
+def pares_para_inclinacion(radios: list[dict], modo: str = MODO_PAR_DEFECTO):
+    """Pares (i, j) con i el radio ancho del par. Lista vacía si no hay un
+    par del tipo pedido."""
+    n = len(radios)
+    if n < 2:
+        return []
+    largo = [r["largo_mm"] for r in radios]
+    if modo == "todos":
+        return [((i, j) if largo[i] >= largo[j] else (j, i))
+                for i in range(n) for j in range(i + 1, n)]
+    i = int(np.argmax(largo))
+    objetivo = 90.0 if modo == "perpendicular" else 180.0
+    mejor, dif = None, np.inf
+    for j in range(n):
+        if j == i:
+            continue
+        d = abs(angulo_entre(radios[i], radios[j]) - objetivo)
+        if d < dif:
+            mejor, dif = j, d
+    if mejor is None or dif > TOLERANCIA_ANGULO:
+        return []
+    return [(i, mejor)]
+
+
+def _ar1_max_aumento(n, w, phi, sd, n_sus, rng):
+    """Mayor aumento entre ventanas en series AR(1) sin quiebre."""
+    phi = float(np.clip(phi, -0.95, 0.95))
+    e = rng.standard_normal((n_sus, n))
+    x = np.empty((n_sus, n))
+    x[:, 0] = e[:, 0]
+    k = np.sqrt(1 - phi * phi)
+    for t in range(1, n):
+        x[:, t] = phi * x[:, t - 1] + k * e[:, t]
+    x *= sd
+    c = np.concatenate([np.zeros((n_sus, 1)), np.cumsum(x, axis=1)], axis=1)
+    t = np.arange(w, n - w + 1)
+    d = (c[:, t + w] - c[:, t]) / w - (c[:, t] - c[:, t - w]) / w
+    return d.max(axis=1)
+
+
+def cambio_de_nivel(serie: pd.Series, ventana: int = VENTANA_INCLINACION,
+                    n_sustitutas: int = N_SUSTITUTAS, semilla: int = 0) -> dict:
+    """El año del mayor aumento sostenido de una serie anual.
+
+    Para cada año t se compara la media de los `ventana` años desde t con la
+    de los `ventana` años anteriores; el año es el de la diferencia más
+    grande. `p` dice con qué frecuencia una serie sin quiebre, con la misma
+    variabilidad y la misma persistencia de un año al siguiente (un AR(1)),
+    da un aumento así de grande en algún año: tiene en cuenta que se buscó
+    el máximo entre todos los años. La variabilidad y la persistencia se
+    miden DESPUÉS de quitar el salto encontrado; medidas sobre la serie
+    entera, el propio salto las infla y la prueba no detecta casi nada.
+
+    Medido en pares sintéticos con el ruido de rodelas reales (la variación
+    año a año del índice es 0,17 en la mediana de 23 rodelas de Austrocedrus
+    de Bardas Blancas y 0,20 en las sintéticas), con el lado ancho creciendo
+    un 80 % más desde un año conocido: con ventana de 10 años el año queda a
+    ±3 del verdadero en 33 de 40, sea la inclinación sostenida o de 15 años, y
+    sin inclinación p < 0,05 sale en 1 de 100. Con segmentos completos en vez
+    de ventanas se detecta mejor un cambio sostenido, pero el año de uno
+    pasajero se pierde (±3 en 8 de 40).
+    """
+    x = pd.to_numeric(serie, errors="coerce").dropna().sort_index()
+    w = int(ventana)
+    vacio = {"anio": None, "cambio": np.nan, "antes": np.nan, "despues": np.nan,
+             "z": np.nan, "p": np.nan, "ventana": w, "n_anios": int(len(x))}
+    n = len(x)
+    if w < 2 or n < 2 * w + 1:
+        return vacio
+    v = x.to_numpy(dtype=float)
+    c = np.concatenate([[0.0], np.cumsum(v)])
+    t = np.arange(w, n - w + 1)
+    antes = (c[t] - c[t - w]) / w
+    despues = (c[t + w] - c[t]) / w
+    d = despues - antes
+    k = int(np.argmax(d))
+    z = np.nan
+    tk = int(t[k])
+    r = v.copy()
+    r[:tk] -= v[:tk].mean()
+    r[tk:] -= v[tk:].mean()
+    sd = float(np.std(r))
+    if sd > 0:
+        z = float(d[k] / (sd * np.sqrt(2.0 / w)))
+    if sd > 0 and n_sustitutas:
+        den = float(np.sum(r * r))
+        phi = float(np.sum(r[1:] * r[:-1]) / den) if den > 0 else 0.0
+        rng = np.random.default_rng(semilla)
+        mx = _ar1_max_aumento(n, w, phi, sd, int(n_sustitutas), rng)
+        p = float((1 + np.sum(mx >= d[k])) / (len(mx) + 1))
+    else:
+        p = np.nan
+    return {"anio": int(x.index[t[k]]), "cambio": float(d[k]),
+            "antes": float(antes[k]), "despues": float(despues[k]),
+            "z": z, "p": p, "ventana": w, "n_anios": int(n)}
+
+
+def inclinacion(radios: list[dict], modo: str = MODO_PAR_DEFECTO,
+                ventana: int = VENTANA_INCLINACION,
+                n_sustitutas: int = N_SUSTITUTAS) -> dict:
+    """Año de inclinación con el índice de Braam, para los pares del modo.
+
+    Devuelve {"modo", "pares": [...], "motivo"}; los pares van del cambio más
+    claro (menor p, después mayor z) al menos claro. `motivo` explica por qué
+    no hay pares cuando la lista queda vacía.
+    """
+    out = {"modo": modo, "pares": [], "motivo": ""}
+    if len(radios) < 2:
+        out["motivo"] = (f"Hace falta medir al menos dos radios; hay "
+                         f"{len(radios)}.")
+        return out
+    pares = pares_para_inclinacion(radios, modo)
+    if not pares:
+        i = int(np.argmax([r["largo_mm"] for r in radios]))
+        angs = ", ".join(f"{r['nombre']} a {angulo_entre(radios[i], r):.0f}°"
+                         for j, r in enumerate(radios) if j != i)
+        que = "perpendicular (90 ± 30°)" if modo == "perpendicular" else "opuesto (≥ 150°)"
+        out["motivo"] = (f"Ningún radio queda {que} del más ancho, "
+                         f"{radios[i]['nombre']}: {angs}.")
+        return out
+    for i, j in pares:
+        par = indice_par(radios[i], radios[j])
+        res = cambio_de_nivel(par["anual"], ventana, n_sustitutas,
+                              semilla=1000 * i + j)
+        ang = angulo_entre(radios[i], radios[j])
+        out["pares"].append({"i": i, "j": j, "ancho": radios[i]["nombre"],
+                             "otro": radios[j]["nombre"], "angulo": ang,
+                             "tipo": tipo_de_par(ang), **res})
+    out["pares"].sort(key=lambda f: (f["anio"] is None,
+                                     f["p"] if np.isfinite(f["p"]) else 2.0,
+                                     -(f["z"] if np.isfinite(f["z"]) else -np.inf)))
+    # Elegir el mejor entre varios pares es otra forma de buscar el máximo:
+    # su p se corrige multiplicándola por el número de pares (Bonferroni,
+    # conservador porque los pares comparten radios).
+    k = len(out["pares"])
+    for f in out["pares"]:
+        f["p_corregida"] = (float(min(1.0, f["p"] * k)) if k > 1 and np.isfinite(f["p"])
+                            else f["p"])
+    if all(f["anio"] is None for f in out["pares"]):
+        out["motivo"] = (f"Los radios tienen menos de {2 * ventana + 1} años "
+                         "en común: no alcanza para comparar antes y después.")
+    return out
 
 
 # ---------------------------------------------------------------------------

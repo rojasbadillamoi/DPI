@@ -217,7 +217,7 @@ Ahora los evalúa todos a la vez con las mismas cuentas en el mismo orden: el
 resultado es idéntico bit a bit en 3873 series comparadas, y pasa de 9,8 a
 1,4 ms por serie.
 
-## 0.6 Excentricidad de la rodela **[nuevo]**
+## 0.6 Excentricidad e inclinación de la rodela **[nuevo]**
 
 `🔧 Herramientas → ⊙ Excentricidad de la rodela`. El programa detecta el borde
 de la rodela en la imagen —en un escaneo el fondo es uniforme y el borde se ve
@@ -227,9 +227,32 @@ clic. No hacen falta radios: en especies como la queñoa no se puede medir más
 de uno o dos. Se informa la forma —elipse ajustada (Fitzgibbon et al., 1999),
 con su excentricidad y razón de ejes, y los diámetros extremos por el centro—
 y la posición de la médula, medida respecto del contorno real: 0 en el centro,
-1 en el borde, y en qué dirección. Con dos radios opuestos se agrega la serie
-anual (a − b)/(a + b) (Braam et al., 1987). Lo corregido queda guardado con la
-imagen, y se exportan la tabla y la imagen con el contorno.
+1 en el borde, y en qué dirección. Lo corregido queda guardado con la imagen.
+
+Un panel «Qué calcular» deja elegir cuatro análisis por separado —forma,
+médula, forma y médula año a año (tres radios o más) y año de inclinación (dos
+radios o más)—; lo que no se puede calcular con lo medido queda desactivado,
+con el motivo, y un botón explica cada análisis dentro del programa. Si solo
+se pide el año de inclinación, no se busca el borde.
+
+El año de inclinación usa el índice (a − b)/(a + b) entre el radio ancho (el
+más largo) y otro. Tres formas de elegir el par: el ancho y uno perpendicular,
+el original de Braam et al. (1987), que no necesita el lado estrecho, casi
+nunca medible en una rodela excéntrica (Tumajer y Treml, 2013); el ancho y el
+opuesto, equivalente al índice de Alestalo (1971); y todos los pares, con el de
+cambio más claro. Hasta ahora DPI aplicaba la fórmula de Braam a dos radios
+opuestos, que exige justo el lado que no se puede medir. El año es el del mayor
+aumento entre ventanas de 10 años, y su p sale de series AR(1) sin inclinación
+con la variación y la persistencia de la serie, medidas sin el salto; con
+varios pares, corregida por Bonferroni. En pares simulados con el ruido de 23
+rodelas de Bardas Blancas (variación del índice de un año al siguiente 0,17;
+0,20 en las simuladas) y el lado ancho creciendo un 80 % más desde un año
+conocido, el año quedó a ±3 en 33 de 40, sostenida o de 15 años; sin
+inclinación, p < 0,05 en 1 de 100. Con segmentos completos en vez de ventanas
+se pierde el año de las inclinaciones pasajeras (±3 en 8 de 40); medidas la
+variación y la persistencia con el salto dentro, la prueba no detectaba casi
+nada (p mediana 0,91 con un aumento del 80 %). Se exportan un resumen con lo
+marcado, la serie anual y, con varios pares, una fila por par.
 
 El borde se detecta con la distancia al color del fondo y se afina con
 GrabCut, que modela el color de la madera y del fondo. En cuatro rodelas de
