@@ -38,6 +38,18 @@ import pandas as pd
 
 import modulo_cofecha_nucleo as _nuc
 
+# Cuántos anillos de más o de menos busca el localizador en un mismo año. Es el
+# «Máx corr» del panel de Co-datación, que el usuario puede subir. Hasta
+# ahora el localizador buscaba siempre ±10 aunque el panel dijera 3. Medido en
+# las seis cronologías del artículo (Validacion/maximo_localizador/), buscar
+# ±3 baja las falsas alarmas de 5,5 a 4,7 % y el signo acierta 4 a 7 puntos
+# más; con ±10, 78 de 550 series con UN anillo ausente recibían una zona que
+# pedía más de 3. Los errores simulados allí son de 1 a 3 anillos.
+MAX_DESFASE_DEFECTO = 3
+# Para avisar de un error mayor que el máximo (ver el final de
+# `informe_quiebre`): hasta dónde se mira y cuánta ganancia más hace falta.
+BUSQUEDA_AMPLIA = 10
+MARGEN_ERROR_MAYOR = 0.06
 
 def _alinear(serie_std: pd.Series, crono_std: pd.Series):
     """Deja serie y cronología sobre una grilla común de años, sin huecos."""
@@ -94,7 +106,7 @@ def tramo_minimo(n_anios: int) -> int:
 
 
 def localizar_quiebre(serie_std: pd.Series, crono_std: pd.Series,
-                       max_desfase: int = 10, min_tramo: int | None = None,
+                       max_desfase: int = MAX_DESFASE_DEFECTO, min_tramo: int | None = None,
                        margen_r: float = 0.0):
     """Busca el año exacto donde se rompe la correlación.
 
@@ -250,7 +262,7 @@ def localizar_quiebre(serie_std: pd.Series, crono_std: pd.Series,
 
 
 def mapa_de_quiebres(serie_std: pd.Series, crono_std: pd.Series,
-                      max_desfase: int = 10, min_tramo: int | None = None,
+                      max_desfase: int = MAX_DESFASE_DEFECTO, min_tramo: int | None = None,
                       max_quiebres: int = 3, ganancia_minima: float = 0.02,
                       n_nulo: int = 40, coleccion: dict | None = None,
                       excluir: str | None = None,
@@ -904,6 +916,35 @@ def informe_quiebre(serie_std: pd.Series, crono_std: pd.Series,
     q["rango_error"] = (int(a0), int(a1))
     partes.append(f"Probablemente {signo} {cuantos} anillo(s) entre {a0} y "
                   f"{a1}: {accion} en uno de esos años.")
+    # ¿Puede haber un error mayor que «Máx corr»? Se avisa sin proponer más
+    # anillos que el máximo, y solo si el veredicto ya señala un error. Dos
+    # señales: la corrección llega al máximo, o el localizador solo (sin nulo,
+    # es rápido) buscando hasta ±10 pide más anillos y calza claramente mejor.
+    # En las seis cronologías (Validacion/maximo_localizador/error_mayor.py)
+    # el aviso sale en el 2 % de las series sanas, el 4-6 % de las que tienen
+    # un error, el 38-40 % de las que tienen 2 o 3 (casi siempre porque son 3)
+    # y el 67-70 % de las que tienen 4 a 6.
+    _md = int(kwargs.get("max_desfase", MAX_DESFASE_DEFECTO))
+    q["error_mayor"] = None
+    if q.get("veredicto") in ("quiebre", "segmentos") and _md < BUSQUEDA_AMPLIA:
+        try:
+            amplia = localizar_quiebre(serie_std, crono_std,
+                                       **{**kwargs, "max_desfase": BUSQUEDA_AMPLIA})
+        except Exception:
+            amplia = {}
+        k = abs(int(amplia.get("delta") or 0))
+        mejora = (amplia.get("ganancia", np.nan) or np.nan) - q.get("ganancia", np.nan)
+        if k > _md and np.isfinite(mejora) and mejora > MARGEN_ERROR_MAYOR:
+            q["error_mayor"] = k
+            partes.append(
+                f"Buscando hasta ±{BUSQUEDA_AMPLIA}, la serie calza mejor con "
+                f"{k} anillos de diferencia (r {_f2(amplia.get('r'))} frente a "
+                f"{_f2(q.get('r'))}): puede haber un error mayor que Máx corr "
+                f"({_md}), o varios. Sube Máx corr a {k} y vuelve a co-datar.")
+        elif cuantos >= _md:
+            partes.append(
+                f"Es el máximo que se buscó (Máx corr = {_md}): si el error "
+                f"puede ser mayor, súbelo y vuelve a co-datar.")
     if anios_txt:
         partes.append(f"Años para revisar, {criterio_txt}: {anios_txt}.")
     q["texto"] = " ".join(partes)
@@ -1206,7 +1247,7 @@ def _preblanquear(s: pd.Series) -> pd.Series:
 
 def segmentos_cofecha(serie_std: pd.Series, crono_std: pd.Series,
                       largo_segmento: int = 50, avance: int | None = None,
-                      max_desfase: int = 10, preblanquear: bool = True) -> dict:
+                      max_desfase: int = MAX_DESFASE_DEFECTO, preblanquear: bool = True) -> dict:
     """Segmentos de la serie contra la cronología, a la manera de COFECHA.
 
     Segmentos de `largo_segmento` años que avanzan de a `avance` (la mitad,
@@ -1296,7 +1337,7 @@ _CACHE_NULO: dict = {}
 def nulo_sin_fuga(series_std: dict, arboles: dict | None = None,
                   excluir: str | None = None, percentil: float = 95.0,
                   largo_segmento: int = 50, avance: int | None = None,
-                  max_desfase: int = 10, min_tramo: int | None = None,
+                  max_desfase: int = MAX_DESFASE_DEFECTO, min_tramo: int | None = None,
                   indices: dict | None = None) -> dict:
     """Nulo de colección sin fuga: cada serie contra la cronología sin su árbol.
 
@@ -1433,7 +1474,7 @@ def evaluar_con_coleccion(serie_std: pd.Series, crono_std: pd.Series,
     una cascada.
     """
     q = localizar_quiebre(serie_std, crono_std, **kwargs)
-    md = kwargs.get("max_desfase", 10)
+    md = kwargs.get("max_desfase", MAX_DESFASE_DEFECTO)
     if nulo is None:
         nulo = nulo_sin_fuga(series_std, arboles=arboles, excluir=excluir,
                              percentil=percentil, largo_segmento=largo_segmento,

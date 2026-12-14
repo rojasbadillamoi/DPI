@@ -52,8 +52,9 @@ from constantes import (
 
 logger = logging.getLogger(__name__)
 
-# Correcciones máximas a explorar por año (±N anillos)
-MAX_CORRECCION = 3
+# Correcciones máximas a explorar por año (±N anillos). Es el valor inicial de
+# «Máx corr», y lo usan el buscador por correlación y el localizador.
+MAX_CORRECCION = _qb.MAX_DESFASE_DEFECTO
 MIN_OVERLAP_DEFAULT = 10
 
 
@@ -3823,8 +3824,15 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 # cargadas, que están fechadas. Es el único de los tres nulos
                 # probados que controla los falsos positivos sin perder
                 # detección.
+                # El localizador busca hasta «Máx corr», igual que el buscador
+                # por correlación: antes buscaba siempre ±10 y podía sugerir
+                # más anillos que el máximo pedido. Con ±3 en vez de ±10, en
+                # las seis cronologías del artículo las falsas alarmas bajan
+                # de 5,5 a 4,7 % y el signo acierta 4 a 7 puntos más (las
+                # zonas que piden más de 3 anillos eran casi todas errores de
+                # 1). Su nulo se calcula con el mismo máximo.
                 informe = _qb.informe_quiebre(
-                    s_std, d_ref, max_desfase=10, n_nulo=0,
+                    s_std, d_ref, max_desfase=int(max_corr), n_nulo=0,
                     coleccion=coleccion_std,
                     excluir=nombre_serie, orden=orden_candidatas,
                     arboles=arboles_nulo, largo_segmento=largo_segmento,
@@ -3837,7 +3845,8 @@ def _buscar_y_priorizar(ref, problema, mitad_ventana, max_corr,
                 # El nulo sin fuga queda en memoria tras el informe: acá no se
                 # vuelve a calcular.
                 quiebres = _qb.mapa_de_quiebres(
-                    s_std, d_ref, max_desfase=10, max_quiebres=3, n_nulo=0,
+                    s_std, d_ref, max_desfase=int(max_corr), max_quiebres=3,
+                    n_nulo=0,
                     coleccion=coleccion_std, excluir=nombre_serie,
                     arboles=arboles_nulo, largo_segmento=largo_segmento,
                     indices=indices_nulo)
@@ -8494,8 +8503,15 @@ class PanelCodatacion(QWidget):
         fila_params.addWidget(self.spin_ventana)
         fila_params.addWidget(QLabel("Máx corr:"))
         self.spin_max_corr = SpinBoxFlechas()
-        self.spin_max_corr.setRange(1, 10)
+        self.spin_max_corr.setRange(1, 20)
         self.spin_max_corr.setValue(MAX_CORRECCION)
+        self.spin_max_corr.setToolTip(
+            "Cuántos anillos de más o de menos se buscan, como máximo, en un "
+            "mismo año.\nLo respetan las dos búsquedas: la de correcciones y "
+            "el localizador del quiebre.\nCon 3 (por omisión) se cubre casi "
+            "todo error real; súbelo si sospechas uno mayor, por ejemplo una "
+            "serie corrida varios años.\nSubirlo hace más lenta la "
+            "co-datación y algo menos precisa para los errores pequeños.")
         fila_params.addWidget(self.spin_max_corr)
         sec_conocido.agregar_layout(fila_params)
 
@@ -11856,7 +11872,8 @@ class PanelCodatacion(QWidget):
 
         if base is None and serie is not None and referencia is not None:
             try:
-                inf = _qb.informe_quiebre(serie, referencia, max_desfase=10,
+                inf = _qb.informe_quiebre(serie, referencia,
+                                          max_desfase=int(self.spin_max_corr.value()),
                                           n_nulo=0,
                                           orden=self._orden_candidatas())
                 if inf.get("texto") and inf.get("zona"):

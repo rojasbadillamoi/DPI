@@ -13,16 +13,17 @@ capacidad, con **[nuevo]**.
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
 Cinco agregados pedidos desde el uso, el historial auditable de la
-co-datación y la búsqueda de referencias en una carpeta, dos correcciones del panel de
-Co-datación (el informe del localizador y las series que «Buscar errores»
-pisaba), dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
+co-datación y la búsqueda de referencias en una carpeta, tres correcciones del panel de
+Co-datación (el informe del localizador, las series que «Buscar errores»
+pisaba y el localizador, que no respetaba «Máx corr»), dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
 que se calculaban sobre anchos) y cuatro cambios que salieron de compararlo con
-COFECHA 4.04P y xDateR. Cambian tres cosas por omisión: las candidatas se ordenan por
+COFECHA 4.04P y xDateR. Cambian cuatro cosas por omisión: las candidatas se ordenan por
 probabilidad, el veredicto del informe usa un umbral sin fuga que además
-mira los segmentos como COFECHA (0.2), y la pestaña COFECHA estandariza las
-series como COFECHA 4.04P, con un paso que faltaba (0.4). La búsqueda misma no cambió: con el
-orden «por ancho», el de la 2.5.0, la zona y las candidatas son las de
-entonces en 72 de 72 casos.
+mira los segmentos como COFECHA (0.2), la pestaña COFECHA estandariza las
+series como COFECHA 4.04P, con un paso que faltaba (0.4), y el localizador
+busca hasta ±3 anillos en vez de ±10 (0.15). Por lo demás la búsqueda no
+cambió: con «Máx corr» en 10 y el orden «por ancho», los de la 2.5.0, la zona
+y las candidatas son las de entonces en 72 de 72 casos.
 
 ## 0.0 Elegir cómo se ordenan las candidatas a anillo ausente o falso **[nuevo]**
 
@@ -422,6 +423,30 @@ cronología datar y cargarlas de a una. `modulo_referencias.py` y
   después. La búsqueda toma uno o dos segundos.
 - La referencia elegida se carga como cronología; la posición se aplica a la
   serie y queda en el historial (0.13) con la t, la separación y la carpeta.
+
+## 0.15 El localizador respeta «Máx corr» **[error]**
+
+«Máx corr» (3 por omisión) limitaba solo al buscador por correlación. El
+localizador de quiebres buscaba siempre hasta ±10 anillos, y el informe podía
+pedir más anillos que el máximo del panel: en las seis cronologías del
+artículo, con un árbol fuera, lo hacía en 887 de 3004 casos, entre ellos 78 de
+las 550 series con un solo anillo ausente. Ahora el localizador, su nulo y los
+segmentos del veredicto buscan hasta «Máx corr», que se puede subir hasta 20.
+
+Con ±3 en vez de ±10, en esos mismos casos las falsas alarmas en series sanas
+bajan de 14 a 12 de 254 (5,5 a 4,7 %), la detección de un anillo ausente queda
+igual (89 %), y el signo acierta 4 a 7 puntos más (92 a 96 % con un ausente,
+90 a 97 % con un falso).
+
+Lo que se pierde es el error mayor que el máximo. Con 4 a 6 anillos ausentes o
+falsos, el veredicto lo sigue señalando (92 a 95 %), pero el signo acierta en
+75 a 80 % en vez de 88 %, porque el localizador no puede pedir más de 3. Por
+eso, cuando el veredicto señala un error, el informe avisa sin sugerirlo si
+puede ser mayor: si la corrección llega al máximo, o si el localizador solo,
+buscando hasta ±10, pide más anillos y gana más de 0,06 de r. El aviso sale en
+el 2 % de las series sanas, el 4 a 6 % de las que tienen un error, el 38 a
+40 % de las que tienen 2 o 3 (casi siempre porque son 3) y el 67 a 70 % de las
+que tienen 4 a 6.
 
 ---
 

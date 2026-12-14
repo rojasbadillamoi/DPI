@@ -329,6 +329,17 @@ Lo primero que hay que leer no es el color sino la **forma de la caída**:
 > recupera** es otra cosa: supresión, daño, serie mal asignada. El localizador
 > de quiebres sirve para la primera, no para la segunda.
 
+**Máx corr** (3 por omisión) es cuántos anillos de más o de menos se buscan,
+como máximo, en un mismo año. Lo respetan las dos búsquedas, la de
+correcciones y el localizador de quiebres, así que ninguna sugerencia pide más.
+Con 3 se cubre casi todo error real, y buscar más lejos empeora un poco los
+errores pequeños: con ±10, una de cada siete series con un solo anillo ausente
+recibía una zona que pedía más de tres. Si sospechas un error mayor, por
+ejemplo una serie corrida varios años, súbelo (hasta 20). Si el informe
+encuentra un error y sospecha que es mayor que el máximo, lo avisa sin
+sugerirlo: cuando la corrección llega al máximo, o cuando buscando hasta ±10
+la serie calza claramente mejor («Sube Máx corr a 5 y vuelve a co-datar»).
+
 ### Mover una serie año a año
 
 Bajo el gráfico de arriba están los botones **−** y **+**. Mueven la serie
