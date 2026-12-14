@@ -8338,6 +8338,21 @@ class PanelCodatacion(QWidget):
         self.btn_multi_vs_crono.clicked.connect(self.comparar_series_marcadas_vs_crono)
         panel_izq.addWidget(self.btn_multi_vs_crono)
 
+        # Búsqueda regional: una serie contra todas las cronologías de una
+        # carpeta, para encontrar con qué referencia datarla.
+        self.btn_buscar_refs = QPushButton("🌎 Buscar referencias en una carpeta")
+        self.btn_buscar_refs.setStyleSheet(
+            "QPushButton{background-color:#2e86c1; color:white; "
+            "font-weight:bold; padding:5px 10px; border-radius:4px;}"
+            "QPushButton:hover{background-color:#3498db;}")
+        self.btn_buscar_refs.setToolTip(
+            "Compara la serie seleccionada con todas las cronologías de una\n"
+            "carpeta (.crn, .rwl, .txt) y las ordena por t. Para una serie\n"
+            "flotante, propone la posición que respaldan las referencias\n"
+            "juntas. Con coordenadas, calcula la distancia y limita a un radio.")
+        self.btn_buscar_refs.clicked.connect(self.abrir_busqueda_referencias)
+        panel_izq.addWidget(self.btn_buscar_refs)
+
         self.btn_skeleton = QPushButton("📊 Skeleton plot — cofechado visual")
         self.btn_skeleton.setStyleSheet(
             "QPushButton{background-color:#6f42c1; color:white; "
@@ -10970,6 +10985,23 @@ class PanelCodatacion(QWidget):
         self._cache_comparacion = None
         if regraficar:
             self.graficar_series()
+
+    def abrir_busqueda_referencias(self):
+        """Ranking de cronologías candidatas para la serie seleccionada (o la
+        única marcada que no sea cronología)."""
+        from dialogo_referencias import DialogoBusquedaReferencias
+        if not any(not str(n).startswith("📚") for n in self.series_datos):
+            QMessageBox.information(
+                self, "Sin series",
+                "Carga primero la serie que quieres datar.")
+            return
+        nombre = self._serie_seleccionada()
+        if nombre is None or str(nombre).startswith("📚"):
+            marcadas = [n for n in self._series_marcadas()
+                        if not str(n).startswith("📚")]
+            nombre = marcadas[0] if len(marcadas) == 1 else None
+        dlg = DialogoBusquedaReferencias(self, serie_inicial=nombre)
+        dlg.exec()
 
     def abrir_historial(self):
         """Muestra el historial de la sesión (filtrado a la serie

@@ -13,7 +13,7 @@ capacidad, con **[nuevo]**.
 # 0. Versión 2.6.0 — orden de las candidatas, excentricidad y DendroRed
 
 Cinco agregados pedidos desde el uso, el historial auditable de la
-co-datación, dos correcciones del panel de
+co-datación y la búsqueda de referencias en una carpeta, dos correcciones del panel de
 Co-datación (el informe del localizador y las series que «Buscar errores»
 pisaba), dos de los estadísticos de señal común (la SSS, y el Rbar y la EPS
 que se calculaban sobre anchos) y cuatro cambios que salieron de compararlo con
@@ -360,6 +360,45 @@ sesión, en la carpeta de datos del usuario, y se exportan desde
 y cada serie como se cargó y como está). La cronología exportada lleva en sus
 metadatos los cambios hechos a sus series. Es el registro de valores
 originales, operaciones, parámetros y decisiones que pedía la hoja de ruta.
+
+## 0.14 Buscar referencias en una carpeta **[nuevo]**
+
+**🌎 Buscar referencias en una carpeta**, en Co-datación, compara una serie con
+todas las cronologías de una carpeta (`.crn`, colecciones `.rwl`/`.txt` y
+cronologías exportadas por DPI) y las ordena por t, como CROS25 (una serie
+contra muchas referencias). Hasta ahora había que adivinar contra qué
+cronología datar y cargarlas de a una. `modulo_referencias.py` y
+`dialogo_referencias.py`.
+
+- Todo pasa por la estandarización de la pestaña COFECHA (0.4), y cada
+  colección se vuelve una maestra como la de COFECHA: series a media 0 y
+  desviación 1, media robusta.
+- Sin fuga: la serie y su árbol salen de la maestra de su colección. También
+  cuando la serie es flotante y no calza por año con su copia: en la mejor
+  posición se busca madera idéntica (r ≥ 0,95 en 30 años o más; entre árboles
+  distintos de ACI la r máxima es 0,78).
+- Con la serie fechada se prueban unos años a cada lado y el ranking va por la
+  t en su datación. Flotante, todas las posiciones que no terminen en el futuro.
+- La posición de una serie flotante la deciden las referencias juntas: en cada
+  posición se combinan sus t (Stouffer) y se mide la separación entre la mejor y
+  la siguiente en desviaciones de las posiciones probadas. La t combinada sola
+  no sirve de umbral, porque las referencias de una región comparten señal y en
+  una posición falsa se equivocan juntas: con 32 colecciones llegó a 9–12 en
+  posiciones equivocadas.
+- Dejando fuera el sitio de cada serie (7 sitios, 39 series, segmentos
+  flotantes de 100 y 200 años, contra las otras 32 colecciones de «Cronos para
+  Jona»): con separación ≥ 3 acertó 39 de 39 («respaldada»); entre 2 y 3, 8 de
+  9 («probable»); bajo 2, 9 de 30. Con 200 años encontró la posición de 33
+  series de 39, y con 100, de 23. La posición verdadera quedó entre las tres
+  primeras en 62 de 78. Ver `Validacion/busqueda_regional/`.
+- Con coordenadas del sitio, distancia a cada referencia y radio. Las
+  coordenadas salen del encabezado ITRDB o de una tabla de sitios (sirve la
+  ficha de DendroRed).
+- Las referencias leídas quedan en caché en disco (`~/.cache/moicedrus-dpi`):
+  33 colecciones con unas 3600 series se leen en 9 s la primera vez y en 0,4 s
+  después. La búsqueda toma uno o dos segundos.
+- La referencia elegida se carga como cronología; la posición se aplica a la
+  serie y queda en el historial (0.13) con la t, la separación y la carpeta.
 
 ---
 

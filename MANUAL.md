@@ -319,6 +319,47 @@ reconoce por su media: entre 0.9 y 1.1 cuenta como índice. Si tienes una
 cronología cruda cuya media cae justo ahí, irá al eje izquierdo rotulada como
 índice; los datos no cambian, solo el rótulo del eje.
 
+### Buscar referencias en una carpeta
+
+Cuando no sabes contra qué cronología datar una serie —una muestra de un sitio
+nuevo, una pieza de madera sin fecha—, **🌎 Buscar referencias en una carpeta**
+la compara con todas las cronologías de una carpeta y sus subcarpetas: `.crn`,
+colecciones `.rwl`/`.txt` y cronologías exportadas por DPI. Todo pasa por la
+misma estandarización de la pestaña COFECHA, y cada colección se vuelve una
+maestra como la de COFECHA. Si la serie o su árbol están dentro de una
+colección, esa maestra se arma sin ellos, para que la serie no se compare
+consigo misma; la columna «Sin (fuga)» dice qué se sacó. La primera vez que se
+lee una carpeta tarda (33 colecciones con unas 3600 series, nueve segundos);
+después queda en caché y la búsqueda toma uno o dos.
+
+- **Fechada**: prueba la serie en su datación y unos años a cada lado. El
+  ranking va por la t en su datación; si las referencias juntas prefieren otra
+  posición, lo dice arriba.
+- **Flotante**: prueba todas las posiciones con el solape mínimo que no
+  terminen después del año en curso. Una referencia sola, con cientos de
+  posiciones probadas, puede dar una t de 3,5 por azar; por eso la posición la
+  deciden **todas juntas**: en cada posición se combinan las t de todas las
+  referencias, y se mide cuánto se separa la mejor de la siguiente, en
+  desviaciones de las posiciones probadas. Con una separación de 3 o más la
+  posición queda **respaldada**; entre 2 y 3, **probable**; bajo 2, no hay
+  posición clara.
+
+Medido dejando fuera el sitio de cada serie, con segmentos flotantes de 100 y
+200 años de 39 series de 7 sitios, contra las otras 32 colecciones: las
+respaldadas acertaron 39 de 39; las probables, 8 de 9; bajo 2, 9 de 30. Con 200
+años acertó la posición en 33 de 39 series; con 100, en 23 de 39.
+
+Con coordenadas del sitio aparece la distancia a cada referencia y se puede
+limitar a un radio. Las coordenadas de las referencias salen del encabezado
+ITRDB del archivo o de una **tabla de sitios**: un CSV con código, latitud y
+longitud, por ejemplo la ficha que DPI exporta para DendroRed. El código se
+busca en el nombre del archivo.
+
+«📚 Cargar como cronología» agrega la referencia elegida a la lista, y
+«📅 Aplicar esta posición» re-data la serie; queda en el historial con la
+referencia, la t y la separación. Un candidato no es una datación: confírmalo
+en el skeleton y en el cofechado serie a serie.
+
 ---
 
 ## 6. Cuando una serie no cofecha
