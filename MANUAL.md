@@ -190,6 +190,11 @@ anillo**, dentro del anillo ya medido.
   primer cruce por debajo de su media.
 - **Borrar todo**: `🍂 EW/LW → 🗑 Eliminar todos EW/LW`.
 
+Al exportar un radio con límites EW/LW, los anchos de leño temprano y tardío
+van además en dos archivos Tucson aparte, `<nombre>_ew.rwl` y
+`<nombre>_lw.rwl`; en Excel y CSV, también como columnas `EW_mm` y `LW_mm`. Un
+anillo sin límite EW/LW queda vacío, no como leño temprano entero.
+
 Lo automático funciona bien en coníferas con transición marcada y mal en
 latifoliadas de porosidad difusa. Revísalo con el mismo criterio que la
 autodetección de anillos: te ahorra el grueso, no la revisión.
@@ -202,8 +207,14 @@ Para radios limpios ahorra la mayor parte del trabajo. Para los demás, ayuda y
 no reemplaza el ojo — asume que vas a corregir.
 
 1. Elige la especie en el combo `🌿` de la barra superior.
-2. `🤖 Auto-detectar`.
-3. Clic en la médula, clic en la corteza.
+2. `🔍 Auto-detectar`. Arriba a la izquierda de la imagen aparece una guía con
+   el paso en que vas.
+3. Clic en un extremo del radio y clic en el otro: primero el de la médula si
+   **Dir** dice médula→corteza, primero el de la corteza si dice al revés.
+   Entre los dos clics, una línea y una **franja verde** siguen al mouse: la
+   franja es lo que se va a leer, el ancho que se promedia a cada lado de la
+   línea. Si ya hay anillos marcados, el primer clic sobre uno de ellos sigue
+   desde ahí. `Esc` cancela.
 4. Se abre la previsualización. Mueves la **prominencia mínima** hasta que el
    número de anillos detectados sea razonable, y confirmas.
 
@@ -264,10 +275,17 @@ automáticamente a un archivo lateral oculto `.<nombre>.anom.json`, que se
 vuelve a cargar solo cuando reimportas el `.rwl`.
 
 En la misma ventana, `📦 Exportar todo…` guarda **todos los radios
-terminados** de la imagen de una vez: eliges el formato y la carpeta, y cada
-radio va a su propio archivo con el identificador que le diste (`ACI01A.rwl`,
-`ACI01B.rwl`…). Si alguno ya existe, pregunta si reemplazarlos o dejarlos. El
-radio en progreso no entra: termínalo antes. En Tucson el código de la serie
+terminados** de la imagen de una vez, de dos maneras:
+
+- **Un archivo por radio**: eliges el formato y la carpeta, y cada radio va a
+  su propio archivo con el identificador que le diste (`ACI01A.rwl`,
+  `ACI01B.rwl`…). Si alguno ya existe, pregunta si reemplazarlos o dejarlos.
+- **Todos en un archivo**: un `.rwl` con una serie por radio, o un Excel o CSV
+  con los años en la primera columna y una columna por radio, como
+  [`🔗 Unir .rwl`](#10-unir-archivos). Sugiere de nombre el comienzo común de
+  los radios (`ACI01` para `ACI01A`, `ACI01B`…).
+
+El radio en progreso no entra: termínalo antes. En Tucson el código de la serie
 dentro del archivo tiene 8 caracteres; si dos radios comparten los primeros 8,
 el aviso final te lo dice.
 

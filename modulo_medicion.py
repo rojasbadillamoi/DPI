@@ -17,6 +17,7 @@ import copy
 import cv2
 import numpy as np
 import modulo_transformacion as _tr
+from modulo_interfaz import factor_zoom_rueda as _ui_factor_zoom_rueda
 import pandas as pd
 import pyqtgraph as pg
 from PIL import Image
@@ -850,8 +851,13 @@ class VistaSplitView(QGraphicsView):
         self.setCacheMode(QGraphicsView.CacheModeFlag.CacheBackground)
 
     def wheelEvent(self, event):
-        factor = 1.25 if event.angleDelta().y() > 0 else 0.8
-        self.scale(factor, factor)
+        # Antes era 1.25 fijo por evento: con el touchpad de un notebook,
+        # que manda decenas de eventos chicos por gesto, el zoom se
+        # disparaba. Ahora es proporcional al giro, como en la vista
+        # principal.
+        factor = _ui_factor_zoom_rueda(event)
+        if factor is not None:
+            self.scale(factor, factor)
         event.accept()
 
 
@@ -1088,6 +1094,10 @@ class VistaInteractiva(QGraphicsView):
         # Auto-detección: almacena los dos puntos (médula, corteza)
         self._puntos_autodetect: list[tuple[float, float]] = []
         self._items_autodetect: list = []   # marcadores visuales temporales
+        # Línea y franja que siguen al mouse entre el primer y el segundo
+        # clic: muestran por dónde va a leer la autodetección.
+        self._item_linea_auto = None
+        self._item_franja_auto = None
         # Imagen OpenCV cacheada para no releerla en cada detección
         self._imagen_bgr: np.ndarray | None = None
 
@@ -1134,6 +1144,19 @@ class VistaInteractiva(QGraphicsView):
         )
         self._hud_pith.setVisible(False)
         self._hud_pith.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        # Guía de la autodetección: explica el paso en que se está, en la
+        # esquina de la imagen (no se mueve con el pan ni el zoom).
+        self._hud_auto = QLabel(self.viewport())
+        self._hud_auto.setStyleSheet(
+            "QLabel { background-color: rgba(0,0,0,215); color: #f0f0f0; "
+            "padding: 8px 12px; border-radius: 4px; font-size: 12px; "
+            "font-family: Arial; border: 1px solid rgba(0,255,136,160); }"
+        )
+        self._hud_auto.setWordWrap(True)
+        self._hud_auto.setFixedWidth(380)
+        self._hud_auto.setVisible(False)
+        self._hud_auto.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         # ── Herramienta de selección múltiple ──
         # Permite al usuario seleccionar varios anillos a la vez (clic
@@ -1249,6 +1272,10 @@ class VistaInteractiva(QGraphicsView):
         if (modo_anterior == MODO_PITH and nuevo_modo != MODO_PITH
                 and hasattr(self, "_limpiar_items_pith")):
             self._limpiar_items_pith()
+        # Lo mismo con la autodetección: si se cambia de herramienta entre
+        # el primer y el segundo clic, el punto y la línea no deben quedar.
+        if modo_anterior == MODO_AUTODETECT and nuevo_modo != MODO_AUTODETECT:
+            self._limpiar_autodetect()
         # NOTA: NO limpiamos items de calibración al cambiar de modo.
         # Las marcas persisten como recordatorio visual de que la imagen
         # fue calibrada. Solo se borran cuando el usuario inicia una nueva
@@ -2224,29 +2251,11 @@ class VistaInteractiva(QGraphicsView):
         if event.buttons() & Qt.MouseButton.MiddleButton:
             return
 
-        pixel_delta = event.pixelDelta()
-        angle_delta = event.angleDelta()
-
-        if not pixel_delta.isNull():
-            # Touchpad de alta resolución: delta en píxeles
-            delta_y = pixel_delta.y()
-            if delta_y == 0:
-                return
-            # 200 px ≈ doble zoom. Suave pero responsive.
-            factor = 1.0 + (delta_y / 200.0)
-        elif not angle_delta.isNull():
-            # Rueda de mouse: angleDelta en 1/8 de grado; 120 = un "click"
-            delta_y = angle_delta.y()
-            if delta_y == 0:
-                return
-            # Mantener comportamiento clásico: 1.25 por click, escalado
-            # proporcionalmente a la magnitud del delta
-            factor = 1.25 ** (delta_y / 120.0)
-        else:
+        # Proporcional al giro: la misma función la usan la vista «◫ Ventana»
+        # y la de la excentricidad.
+        factor = _ui_factor_zoom_rueda(event)
+        if factor is None:
             return
-
-        # Limitar el factor por evento para evitar saltos enormes
-        factor = max(0.5, min(2.0, factor))
 
         self.scale(factor, factor)
 
@@ -2940,6 +2949,8 @@ class VistaInteractiva(QGraphicsView):
             vp = self.viewport()
             x = max(10, (vp.width() - self._hud_pith.width()) // 2)
             self._hud_pith.move(x, 12)
+        if hasattr(self, "_hud_auto") and self._hud_auto.isVisible():
+            self._hud_auto.move(12, 12)
         # Reposicionar también el panel de selección si está visible
         if (hasattr(self, "_panel_seleccion")
                 and self._panel_seleccion is not None
@@ -3296,6 +3307,14 @@ class VistaInteractiva(QGraphicsView):
                     self._pestana.label_estado.setText("Estimación cancelada.")
                 except Exception:
                     pass
+                return
+        if self.modo_actual == MODO_AUTODETECT:
+            if event.key() == Qt.Key.Key_Escape:
+                try:
+                    self._pestana.set_modo(MODO_MEDIR)
+                    self._pestana.label_estado.setText("Auto-detección cancelada.")
+                except Exception:
+                    self.cambiar_modo(MODO_MEDIR)
                 return
         if self.modo_actual == MODO_ESPACIO:
             if event.key() == Qt.Key.Key_Escape:
@@ -3731,6 +3750,11 @@ class VistaInteractiva(QGraphicsView):
         if self.modo_actual == MODO_PITH and len(self._puntos_pith) == 2:
             self._preview_pith_mouse(x, y)
 
+        # ── Línea y franja de la autodetección tras el primer clic ──
+        if (self.modo_actual == MODO_AUTODETECT
+                and len(self._puntos_autodetect) == 1):
+            self._preview_autodetect(x, y)
+
         # Cursor dinámico según modo
         if self.modo_actual == MODO_ESPACIO:
             sobre_linea = self._segmento_mas_cercano(x, y) is not None
@@ -3925,12 +3949,9 @@ class VistaInteractiva(QGraphicsView):
         cada punto, que era exactamente lo que reportó como bug.
         """
         self._imagen_bgr = imagen_bgr
-        self._puntos_autodetect = []
-        self._idx_ancla_autodetect = None   # índice del punto anclado (si existe)
-        for item in self._items_autodetect:
-            self.scene().removeItem(item)
-        self._items_autodetect.clear()
+        self._limpiar_autodetect()
         self.cambiar_modo(MODO_AUTODETECT)
+        self._mostrar_guia_autodetect()
         # Forzar foco en la vista y procesar eventos pendientes — sin esto
         # el primer click se pierde porque el botón "🔍 Auto-detectar" del
         # top bar retiene el foco hasta el siguiente evento.
@@ -3951,11 +3972,6 @@ class VistaInteractiva(QGraphicsView):
           Clic 1: primer extremo (verde).
           Clic 2: segundo extremo → lanza detección entre los dos.
         """
-        pen_verde = QPen(QColor("#00FF88")); pen_verde.setCosmetic(True); pen_verde.setWidthF(3.0)
-        brush_verde = QBrush(QColor("#00FF88"))
-        pen_amarillo = QPen(QColor("#FFD700")); pen_amarillo.setCosmetic(True); pen_amarillo.setWidthF(3.0)
-        brush_nulo = QBrush(Qt.BrushStyle.NoBrush)
-
         coords = self.coordenadas_anillos
 
         # ── Primer clic ───────────────────────────────────────────────────────
@@ -3963,35 +3979,30 @@ class VistaInteractiva(QGraphicsView):
             idx_cercano = self._indice_punto_mas_cercano(x, y)
 
             if idx_cercano is not None and coords:
-                # Anclar punto existente
+                # Anclar punto existente: anillo amarillo alrededor del punto
                 self._idx_ancla_autodetect = idx_cercano
                 ax, ay = coords[idx_cercano]
-                marker = self.scene().addEllipse(ax - 10, ay - 10, 20, 20,
-                                                  pen_amarillo, brush_nulo)
-                self._items_autodetect.append(marker)
+                self._marcador_autodetect(ax, ay, ancla=True)
                 self._puntos_autodetect.append(coords[idx_cercano])
             else:
                 # Extremo libre
                 self._idx_ancla_autodetect = None
-                marker = self.scene().addEllipse(x - 8, y - 8, 16, 16,
-                                                  pen_verde, brush_verde)
-                self._items_autodetect.append(marker)
+                self._marcador_autodetect(x, y)
                 self._puntos_autodetect.append((x, y))
+            self._preview_autodetect(x, y)
+            self._mostrar_guia_autodetect()
             return
 
         # ── Segundo clic: definir extremo y lanzar detección ─────────────────
-        marker2 = self.scene().addEllipse(x - 8, y - 8, 16, 16, pen_verde, brush_verde)
-        self._items_autodetect.append(marker2)
+        self._marcador_autodetect(x, y)
         self._puntos_autodetect.append((x, y))
+        # La línea y la franja quedan fijas en el tramo elegido mientras se
+        # muestra la vista previa del perfil.
+        self._preview_autodetect(x, y)
+        self._hud_auto.setVisible(False)
 
         p1 = self._puntos_autodetect[0]
         p2 = self._puntos_autodetect[1]
-
-        # Línea visual del segmento a detectar
-        pen_linea = QPen(QColor("#00FF88")); pen_linea.setCosmetic(True); pen_linea.setWidthF(2.0)
-        pen_linea.setStyle(Qt.PenStyle.DashLine)
-        linea = self.scene().addLine(p1[0], p1[1], p2[0], p2[1], pen_linea)
-        self._items_autodetect.append(linea)
 
         # Delegar a la pestaña con información del ancla
         self._pestana._ejecutar_autodeteccion(
@@ -3999,13 +4010,136 @@ class VistaInteractiva(QGraphicsView):
             idx_ancla=self._idx_ancla_autodetect,
         )
 
-        # Limpiar y volver a Medir
+        # Limpiar y volver a Medir (también el botón, que quedaba marcado)
+        self._limpiar_autodetect()
+        try:
+            self._pestana.set_modo(MODO_MEDIR)
+        except Exception:
+            self.cambiar_modo(MODO_MEDIR)
+
+    # ── Dibujo de la autodetección ────────────────────────────────────────
+
+    def _marcador_autodetect(self, x: float, y: float, ancla: bool = False):
+        """Punto del extremo (verde) o anillo del punto anclado (amarillo).
+
+        De tamaño fijo en pantalla: antes era de 16 px de IMAGEN y con zoom
+        se volvía un círculo enorme que tapaba el anillo.
+        """
+        from PyQt6.QtWidgets import QGraphicsItem
+        r = 7.0 if ancla else 4.0
+        item = QGraphicsEllipseItem(-r, -r, 2 * r, 2 * r)
+        item.setPos(x, y)
+        item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        if ancla:
+            pen = QPen(QColor("#FFD700")); pen.setWidthF(2.5)
+            item.setPen(pen)
+            item.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+        else:
+            pen = QPen(QColor("#0b3d20")); pen.setWidthF(1.2)
+            item.setPen(pen)
+            item.setBrush(QBrush(QColor("#00FF88")))
+        item.setZValue(962)
+        self.scene().addItem(item)
+        self._items_autodetect.append(item)
+
+    def _banda_autodetect(self) -> int:
+        """Media franja (px de imagen) que promedia la autodetección: la del
+        perfil de la especie activa, como la usa extraer_perfil."""
+        try:
+            p = self._pestana._perfiles_especie.get(self._pestana._especie_activa, {})
+            return int(p.get("banda_px", 5))
+        except Exception:
+            return 5
+
+    def _preview_autodetect(self, x: float, y: float):
+        """Línea del primer punto al mouse y, alrededor, la franja que se
+        va a leer (banda_px a cada lado, en píxeles de imagen)."""
+        from PyQt6.QtGui import QPolygonF
+        from PyQt6.QtCore import QPointF
+        if not self._puntos_autodetect:
+            return
+        x0, y0 = self._puntos_autodetect[0]
+        if self._item_linea_auto is None:
+            pen = QPen(QColor("#00FF88")); pen.setCosmetic(True); pen.setWidthF(2.0)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            self._item_linea_auto = self.scene().addLine(x0, y0, x, y, pen)
+            self._item_linea_auto.setZValue(961)
+            self._items_autodetect.append(self._item_linea_auto)
+            pen_f = QPen(QColor(0, 255, 136, 110)); pen_f.setCosmetic(True); pen_f.setWidthF(1.0)
+            self._item_franja_auto = self.scene().addPolygon(
+                QPolygonF(), pen_f, QBrush(QColor(0, 255, 136, 45)))
+            self._item_franja_auto.setZValue(960)
+            self._items_autodetect.append(self._item_franja_auto)
+        self._item_linea_auto.setLine(x0, y0, x, y)
+        largo = math.hypot(x - x0, y - y0)
+        if largo > 0:
+            # extraer_perfil promedia de -banda a +banda: 2·banda+1 píxeles
+            m = self._banda_autodetect() + 0.5
+            nx, ny = -(y - y0) / largo * m, (x - x0) / largo * m
+            self._item_franja_auto.setPolygon(QPolygonF([
+                QPointF(x0 + nx, y0 + ny), QPointF(x + nx, y + ny),
+                QPointF(x - nx, y - ny), QPointF(x0 - nx, y0 - ny)]))
+        else:
+            self._item_franja_auto.setPolygon(QPolygonF())
+        if self._hud_auto.isVisible() and len(self._puntos_autodetect) == 1:
+            self._mostrar_guia_autodetect(largo)
+
+    def _limpiar_autodetect(self):
         for item in self._items_autodetect:
-            self.scene().removeItem(item)
+            try:
+                self.scene().removeItem(item)
+            except Exception:
+                pass
         self._items_autodetect.clear()
-        self._puntos_autodetect.clear()
+        self._puntos_autodetect = []
         self._idx_ancla_autodetect = None
-        self.cambiar_modo(MODO_MEDIR)
+        self._item_linea_auto = None
+        self._item_franja_auto = None
+        if hasattr(self, "_hud_auto"):
+            self._hud_auto.setVisible(False)
+
+    def _mostrar_guia_autodetect(self, largo_px: float | None = None):
+        """Explica, en la esquina de la imagen, cómo funciona la
+        autodetección y qué falta hacer."""
+        try:
+            p = self._pestana
+            perfil = p._perfiles_especie.get(p._especie_activa, {})
+            especie = p._especie_activa or "—"
+            med_a_cor = p.combo_dir.currentIndex() == 0
+        except Exception:
+            perfil, especie, med_a_cor = {}, "—", True
+        canal = {"gray": "gris", "red": "rojo", "green": "verde",
+                 "blue": "azul"}.get(perfil.get("canal", "gray"), "gris")
+        banda = 2 * self._banda_autodetect() + 1
+        inicio, fin = ("médula", "corteza") if med_a_cor else ("corteza", "médula")
+        verde = "<span style='color:#00FF88'>"
+        if not self._puntos_autodetect:
+            cuerpo = (
+                f"<b>{verde}🔍 Auto-detección</span></b> · paso 1 de 2<br>"
+                f"Clic en el extremo de la <b>{inicio}</b> (la dirección "
+                f"elegida en Dir). Si ya hay anillos marcados, clic sobre "
+                f"uno de ellos para seguir desde ahí.")
+        else:
+            txt_largo = ""
+            if largo_px:
+                ppm = self.pixeles_por_mm or 0
+                txt_largo = (f" · {largo_px / ppm:.1f} mm".replace(".", ",")
+                             if ppm > 0 else "")
+            cuerpo = (
+                f"<b>{verde}🔍 Auto-detección</span></b> · paso 2 de 2{txt_largo}<br>"
+                f"Clic en el extremo de la <b>{fin}</b>.<br><br>"
+                f"DPI lee la {verde}franja verde</span>: promedia el canal "
+                f"<b>{canal}</b> a lo ancho ({banda} px) y pone un límite en "
+                f"cada banda {'clara' if perfil.get('invertir') else 'oscura'} "
+                f"que se destaca del resto. Antes de colocar los anillos "
+                f"muestra el perfil para ajustar la sensibilidad.<br>"
+                f"<span style='color:#aaa'>Perfil: {especie}</span>")
+        self._hud_auto.setText(
+            cuerpo + "<br><span style='color:#aaa'>Esc: cancelar</span>")
+        self._hud_auto.adjustSize()
+        self._hud_auto.move(12, 12)
+        self._hud_auto.setVisible(True)
+        self._hud_auto.raise_()
 
     def colocar_puntos_autodetectados(
         self,
@@ -4796,9 +4930,12 @@ class PestanaImagen(QWidget):
             "QPushButton:checked{background-color:#f0ad4e; color:white;}"
         )
         self.btn_autodetect.setToolTip(
-            "Activa el modo auto-detección.\n"
-            "Clic 1: médula   Clic 2: corteza\n"
-            "El programa detecta todos los anillos automáticamente."
+            "Marca los anillos de un tramo de una vez.\n"
+            "Clic 1: un extremo del radio (o un anillo ya marcado, para\n"
+            "seguir desde ahí). Clic 2: el otro extremo.\n"
+            "Entre los dos clics, la franja verde muestra lo que se va a\n"
+            "leer. Antes de colocar los anillos, una vista previa del\n"
+            "perfil deja ajustar la sensibilidad. Esc cancela."
         )
         self.btn_autodetect.clicked.connect(self._toggle_autodetect)
         self.grupo_modos.addButton(self.btn_autodetect)
@@ -5592,8 +5729,11 @@ class PestanaImagen(QWidget):
                 self.btn_autodetect.setChecked(False)
                 return
             self.vista.iniciar_autodetect(img_bgr)
+            med_a_cor = self.combo_dir.currentIndex() == 0
             self.label_estado.setText(
-                "🔍 Auto-detección: clic en la MÉDULA, luego en la CORTEZA."
+                "🔍 Auto-detección: clic en el extremo de la "
+                + ("MÉDULA, luego en el de la CORTEZA." if med_a_cor
+                   else "CORTEZA, luego en el de la MÉDULA.")
             )
         else:
             self.vista.cambiar_modo(MODO_MEDIR)
@@ -7423,6 +7563,8 @@ class PestanaImagen(QWidget):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         if dlg.accion == "todo":
+            if dlg.juntos:
+                return self._exportar_juntos(dlg.formato)
             return self._exportar_todos(dlg.formato)
         seleccion = dlg.seleccion
         if not seleccion:
@@ -7529,22 +7671,18 @@ class PestanaImagen(QWidget):
         anios = [d["anio"] for d in ordenados]
         anchos = [d["ancho_mm"] for d in ordenados]
 
-        # Calcular EW/LW por anillo si hay límites — para incluir como
-        # columnas extras en CSV/Excel.
-        ppm = self.vista.pixeles_por_mm
+        # EW/LW por anillo si hay límites — para incluir como columnas
+        # extras en CSV/Excel. Emparejados por AÑO: los anchos van en orden
+        # de año, y el camino puede estar medido de la corteza a la médula.
+        # Antes se emparejaban por posición y, medido de corteza a médula,
+        # el EW/LW de cada anillo quedaba en el año del anillo opuesto.
         anchos_ewlw = None
         tiene_ewlw = any(_es_ewlw(v) for v in saltos_export)
         if tiene_ewlw and coords_export:
-            try:
-                anchos_ewlw = _calcular_anchos_ewlw_por_anillo(
-                    coords_export, saltos_export, ppm
-                )
-                # Alinear largo con datos por seguridad
-                if len(anchos_ewlw) != len(datos):
-                    anchos_ewlw = None
-            except Exception as exc:
-                logger.warning("No se pudo calcular EW/LW para tabla: %s", exc)
-                anchos_ewlw = None
+            por_anio = self._ewlw_por_anio(coords_export, saltos_export, datos)
+            if por_anio:
+                anchos_ewlw = [(t, *por_anio.get(a, (None, None)))
+                               for a, t in zip(anios, anchos)]
 
         if tipo in ("csv", "xlsx"):
             ExportadorDendro._exportar_tabular(
@@ -7562,6 +7700,106 @@ class PestanaImagen(QWidget):
                 saltos=saltos_export,
                 datos_medidos=datos,
             )
+
+    def _exportar_juntos(self, tipo: str):
+        """Todos los radios terminados en UN archivo: Tucson con una serie
+        por radio, o una tabla (Excel/CSV) con una columna por radio, igual
+        que «Unir .rwl»."""
+        from modulo_unir import escribir_tucson_merge, ordenar_series
+        from modulo_codatacion import nombre_repetido
+        from dialogo_exportar import nombre_comun
+
+        series = {}
+        for nombre, guardado in self.caminos_guardados.items():
+            datos = guardado.get("datos_medidos") or []
+            if datos:
+                ordenados = sorted(datos, key=lambda d: d["anio"])
+                series[nombre] = pd.DataFrame(
+                    {"Ancho_mm": [d["ancho_mm"] for d in ordenados]},
+                    index=pd.Index([d["anio"] for d in ordenados], name="Anio"))
+        if not series:
+            return QMessageBox.information(
+                self, "Exportar todo", "No hay radios terminados con anillos.")
+        series = ordenar_series(series)
+
+        filtros = {"rwl": "Formato Tucson (*.rwl *.txt)",
+                   "xlsx": "Excel (*.xlsx)", "csv": "CSV (*.csv)"}
+        base = nombre_comun(list(series)) or os.path.splitext(
+            os.path.basename(self.ruta_imagen_actual))[0]
+        carpeta = _ultima_carpeta()
+        ruta, fmt = QFileDialog.getSaveFileName(
+            self, "Guardar todos los radios", os.path.join(carpeta, base)
+            if carpeta else base, filtros[tipo],
+            options=QFileDialog.Option.DontUseNativeDialog)
+        if not ruta:
+            return
+        ruta = _asegurar_extension(ruta, fmt or filtros[tipo])
+        _ultima_carpeta(ruta)
+
+        # EW/LW de los radios que los tienen
+        con_ewlw = {n: g for n, g in self.caminos_guardados.items()
+                    if n in series and any(_es_ewlw(v) for v in g.get("es_salto", []))}
+        extra = []
+        try:
+            if tipo == "rwl":
+                cambiados = escribir_tucson_merge(series, ruta)
+                if con_ewlw:
+                    ew, lw, usados = {}, {}, set()
+                    for nombre, g in con_ewlw.items():
+                        a_ew, v_ew, a_lw, v_lw = self._calcular_ewlw(
+                            g.get("coords", []), g.get("es_salto", []),
+                            g["datos_medidos"])
+                        if not a_ew:
+                            continue
+                        # Como en un radio solo: 7 letras del código + e/l
+                        cod = cambiados.get(nombre, nombre)[:7]
+                        if cod in usados:
+                            cod = nombre_repetido(cod, 2, usados)[:7]
+                        usados.add(cod)
+                        ew[cod + "e"] = pd.DataFrame({"Ancho_mm": v_ew},
+                                                     index=pd.Index(a_ew, name="Anio"))
+                        lw[cod + "l"] = pd.DataFrame({"Ancho_mm": v_lw},
+                                                     index=pd.Index(a_lw, name="Anio"))
+                    raiz, ext = os.path.splitext(ruta)
+                    for sufijo, dic in (("ew", ew), ("lw", lw)):
+                        if dic:
+                            r = f"{raiz}_{sufijo}{ext}"
+                            escribir_tucson_merge(dic, r)
+                            extra.append(os.path.basename(r))
+                if cambiados:
+                    extra.append(
+                        "Códigos recortados a 8 caracteres dentro del archivo: "
+                        + ", ".join(f"{n} → {c}" for n, c in cambiados.items()))
+            else:
+                # Año en la primera columna y una columna por radio, como
+                # «Unir .rwl» (escribir_excel_merge), más EW/LW si hay.
+                tabla = pd.DataFrame({n: df["Ancho_mm"] for n, df in series.items()})
+                for nombre, g in con_ewlw.items():
+                    por_anio = self._ewlw_por_anio(
+                        g.get("coords", []), g.get("es_salto", []),
+                        g["datos_medidos"])
+                    if not por_anio:
+                        continue
+                    anios = sorted(por_anio)
+                    tabla[f"{nombre}_EW"] = pd.Series(
+                        [por_anio[a][0] for a in anios], index=anios, dtype=float)
+                    tabla[f"{nombre}_LW"] = pd.Series(
+                        [por_anio[a][1] for a in anios], index=anios, dtype=float)
+                tabla = tabla.sort_index()
+                tabla.index.name = "Anio"
+                if tipo == "csv":
+                    tabla.to_csv(ruta)
+                else:
+                    _escribir_excel(tabla.reset_index(), ruta)
+        except Exception as exc:
+            logger.error("Error al exportar todos juntos: %s", exc)
+            return QMessageBox.critical(self, "Error", f"Fallo al exportar:\n{exc}")
+
+        texto = (f"{len(series)} radios en un solo archivo:\n{ruta}\n\n"
+                 + "\n".join(f"  • {n}" for n in series))
+        if extra:
+            texto += "\n\n" + "\n".join(extra)
+        QMessageBox.information(self, "Exportar todo", texto)
 
     def _exportar_todos(self, tipo: str):
         """«Exportar todo»: cada radio terminado a su propio archivo, con el
@@ -8339,89 +8577,67 @@ class PestanaImagen(QWidget):
         if datos_medidos is None:
             datos_medidos = self.datos_medidos
 
-        if not datos_medidos:
-            return
-
-        n = len(coords)
-        ppm = self.vista.pixeles_por_mm
-        med_a_cor = self.combo_dir.currentIndex() == 0
-
-        anios_ew, anchos_ew = [], []
-        anios_lw, anchos_lw = [], []
-
-        acum_ew = 0.0
-        acum_lw = 0.0
-        en_lw = False
-        anio_actual = datos_medidos[0]["anio"] if datos_medidos else 0
-        anillo_idx = 0
-
-        for i in range(1, n):
-            val = saltos[i]
-            d = math.hypot(coords[i][0]-coords[i-1][0],
-                           coords[i][1]-coords[i-1][1]) / ppm
-
-            if val is True:  # salto
-                acum_ew = acum_lw = 0.0
-                en_lw = False
-                continue
-            if _es_espacio(val):
-                continue
-            if _es_ewlw(val):
-                en_lw = True
-                if d > 0:
-                    acum_lw = 0.0  # reiniciar LW desde aquí
-                continue
-            if val is False:
-                # Fin de anillo
-                if en_lw:
-                    acum_lw += d
-                else:
-                    acum_ew += d
-
-                # ¿El siguiente es un límite de anillo o fin?
-                val_next = saltos[i + 1] if i + 1 < n else False
-                if val_next is False or i == n - 1:
-                    if anillo_idx < len(datos_medidos):
-                        anio = datos_medidos[anillo_idx]["anio"]
-                        anios_ew.append(anio)
-                        anchos_ew.append(acum_ew)
-                        anios_lw.append(anio)
-                        anchos_lw.append(acum_lw)
-                        anillo_idx += 1
-                    acum_ew = acum_lw = 0.0
-                    en_lw = False
-                else:
-                    if en_lw:
-                        acum_lw += d
-                    else:
-                        acum_ew += d
-                continue
-
-            # Tramo normal (también acumula según estado EW/LW)
-            if en_lw:
-                acum_lw += d
-            else:
-                acum_ew += d
-
+        anios_ew, anchos_ew, anios_lw, anchos_lw = self._calcular_ewlw(
+            coords, saltos, datos_medidos)
         if not anios_ew:
             return
 
-        import os
+        from modulo_unir import escribir_tucson_merge
         dir_base = os.path.dirname(ruta_base)
         nombre_base = os.path.splitext(os.path.basename(ruta_base))[0]
-
-        from constantes import TUCSON_MAX_CHARS_ID
 
         for sufijo, anios, anchos in [("ew", anios_ew, anchos_ew),
                                        ("lw", anios_lw, anchos_lw)]:
             ruta_rwl = os.path.join(dir_base, f"{nombre_base}_{sufijo}.rwl")
             try:
-                mediciones_int = [int(round(a * 1000)) for a in anchos]
-                ExportadorDendro._escribir_tucson(
-                    f"{codigo[:7]}{sufijo[0]}", anios[0], mediciones_int, ruta_rwl
-                )
+                # Cada valor con su año: los anillos sin límite EW/LW
+                # quedan como hueco, y el lector lo reconoce como tal.
+                df = pd.DataFrame({"Ancho_mm": anchos},
+                                  index=pd.Index(anios, name="Anio"))
+                escribir_tucson_merge({f"{codigo[:7]}{sufijo[0]}": df}, ruta_rwl)
             except Exception as exc:
                 logger.warning("Error escribiendo %s: %s", ruta_rwl, exc)
+
+    def _ewlw_por_anio(self, coords: list, saltos: list,
+                       datos_medidos: list) -> dict[int, tuple[float, float]]:
+        """{año: (ew_mm, lw_mm)} de los anillos que tienen límite EW/LW.
+
+        Una sola cuenta para los tres formatos: la de
+        `_calcular_anchos_ewlw_por_anillo`, que da los anillos en el orden
+        del camino, igual que `datos_medidos`. Se emparejan por posición y
+        se devuelven por AÑO, así que el orden de medición (médula→corteza
+        o al revés) ya no importa. Vacío si el radio no tiene EW/LW o si
+        las dos cuentas no dan el mismo número de anillos.
+        """
+        if not datos_medidos or not coords:
+            return {}
+        try:
+            trios = _calcular_anchos_ewlw_por_anillo(
+                coords, saltos, self.vista.pixeles_por_mm)
+        except Exception as exc:
+            logger.warning("No se pudo calcular EW/LW: %s", exc)
+            return {}
+        if len(trios) != len(datos_medidos):
+            logger.warning("EW/LW: %d anillos en el camino y %d medidos",
+                           len(trios), len(datos_medidos))
+            return {}
+        return {d["anio"]: (ew, lw)
+                for d, (_t, ew, lw) in zip(datos_medidos, trios)
+                if ew is not None and lw is not None}
+
+    def _calcular_ewlw(self, coords: list, saltos: list, datos_medidos: list):
+        """Años y anchos de earlywood y latewood de un radio, en mm y por
+        año creciente: (anios_ew, anchos_ew, anios_lw, anchos_lw). Solo los
+        anillos con límite EW/LW; listas vacías si no hay ninguno.
+
+        Antes era un recorrido propio del camino que no cerraba los anillos
+        con límite EW/LW: los archivos _ew/_lw salían con un solo valor, o
+        con los anchos de varios anillos sumados y los años corridos.
+        """
+        por_anio = self._ewlw_por_anio(coords, saltos, datos_medidos)
+        anios = sorted(por_anio)
+        return (anios, [por_anio[a][0] for a in anios],
+                anios, [por_anio[a][1] for a in anios])
 
     # -------------------------------------------------------------------------
     # Blue / Red / Green Intensity

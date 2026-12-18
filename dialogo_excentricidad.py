@@ -185,8 +185,13 @@ class _Vista(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
 
     def wheelEvent(self, ev):
-        f = 1.15 if ev.angleDelta().y() > 0 else 1 / 1.15
-        self.scale(f, f)
+        # Proporcional al giro: con un factor fijo por evento, el touchpad
+        # de un notebook hacía un zoom desbocado.
+        from modulo_interfaz import factor_zoom_rueda
+        f = factor_zoom_rueda(ev, por_clic=1.15)
+        if f is not None:
+            self.scale(f, f)
+        ev.accept()
 
     def mousePressEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:

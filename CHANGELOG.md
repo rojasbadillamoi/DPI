@@ -10,11 +10,12 @@ capacidad, con **[nuevo]**.
 
 ---
 
-# 0. Versión 2.7.0 — pantallas pequeñas y exportar todo
+# 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
 
-Cinco cambios pedidos desde el uso, todos en la interfaz: ninguno toca un
-cálculo, así que las series, las correlaciones y los informes salen iguales que
-en la 2.6.0.
+Siete cambios pedidos desde el uso y dos errores en los archivos de leño
+temprano y tardío que salieron al probarlos. Las series de ancho total, las
+correlaciones, los informes y las cronologías salen iguales que en la 2.6.0;
+cambian los archivos y columnas de EW/LW (0.7).
 
 ## 0.0 Modo compacto **[nuevo]**
 
@@ -58,9 +59,12 @@ ese valor y el menú lo avisa.
 ## 0.2 Exportar todos los radios de una vez **[nuevo]**
 
 La ventana de `💾 Exp` pasó de una lista desplegable a dos partes: `💾 Exportar
-seleccionado…`, que hace lo de siempre, y `📦 Exportar todo…`, que guarda cada
-radio terminado en su propio archivo, con el identificador que se le dio al
-terminarlo, en la carpeta que se elija. Formatos: Tucson, Excel, CSV o `.pos`.
+seleccionado…`, que hace lo de siempre, y `📦 Exportar todo…`, con dos
+maneras:
+
+**Un archivo por radio.** Cada radio terminado va a su propio archivo, con el
+identificador que se le dio al terminarlo, en la carpeta que se elija.
+Formatos: Tucson, Excel, CSV o `.pos`.
 
 - Los caracteres que un nombre de archivo no admite (`/`, `:`…) se cambian por
   `_`; si dos radios quedan con el mismo nombre, el segundo lleva `_2`.
@@ -75,6 +79,15 @@ terminarlo, en la carpeta que se elija. Formatos: Tucson, Excel, CSV o `.pos`.
 La escritura de un radio quedó en una sola función que usan las dos
 exportaciones, así que el archivo de un radio sale igual por cualquiera de los
 dos caminos.
+
+**Todos en un archivo.** Un `.rwl` con una serie por radio, o un Excel o CSV
+con los años en la primera columna y una columna por radio, el formato de
+`🔗 Unir .rwl`, cuyos escritores usa. Un código de más de 8 caracteres que
+choca con otro se renombra y el aviso final lo dice. Los radios con EW/LW
+llevan además `_ew.rwl` y `_lw.rwl` combinados, o las columnas
+`<radio>_EW` y `<radio>_LW`. El `.pos` no está: guarda un solo radio. Como
+nombre sugiere el comienzo común de los radios (`ACI01` para `ACI01A`,
+`ACI01B`…).
 
 ## 0.3 La leyenda del gráfico se lleva también las correlaciones **[nuevo]**
 
@@ -94,6 +107,61 @@ imagen, pero volvía con el primer zoom. Cada zoom redibuja los radios
 terminados desde cero, y el redibujo no sabía cuáles estaban apagados. Ahora
 la vista los recuerda. Al terminar, editar o eliminar un radio, el apagado se
 olvida.
+
+## 0.5 Autodetección: línea, franja y guía **[nuevo]**
+
+Entre el primer y el segundo clic no se veía por dónde iba a pasar la
+autodetección, y el punto del primer clic era un círculo de 16 px de imagen,
+que con zoom crecía hasta tapar los anillos. Ahora:
+
+- El punto mide lo mismo en pantalla con cualquier zoom (8 px); el anillo
+  amarillo del punto anclado, 14 px.
+- Una línea discontinua va del primer punto al mouse, y alrededor una franja
+  verde translúcida del ancho que se promedia (`banda_px` a cada lado, del
+  perfil de la especie): es exactamente lo que se va a leer. Quedan a la
+  vista mientras se muestra el perfil.
+- Una guía en la esquina de la imagen dice el paso (1 de 2, 2 de 2), qué
+  extremo marcar según **Dir** (el orden de los clics fija el sentido de la
+  serie), el largo de la línea en mm, y cómo decide: canal, ancho de la
+  franja, si busca bandas oscuras o claras, y el perfil de especie.
+- `Esc` cancela, y cambiar de herramienta entre los dos clics ya no deja el
+  punto huérfano en la imagen. Al terminar, el botón `🔍 Auto-detectar`
+  se desmarca; antes quedaba marcado aunque se volviera a Medir.
+
+## 0.6 Zoom con touchpad en la ventana dividida, la excentricidad y el informe de COFECHA **[error]**
+
+La vista principal ya escalaba el zoom según el giro: un touchpad manda
+decenas de eventos chicos por gesto, y con un factor fijo por evento el zoom se
+disparaba. Tres lugares seguían con el factor fijo: `◫ Ventana` (25 % por
+evento), la imagen de la excentricidad (15 %) y `Ctrl` + rueda en el informe de
+COFECHA (un punto de letra por evento). Ahora los tres usan la misma cuenta que
+la vista principal: con el touchpad, 30 eventos de 4 px agrandan 1,8 veces en
+vez de 808; con la rueda, cada clic sigue siendo 1,25 (1,15 en la
+excentricidad, un punto de letra en el informe). Los gráficos de pyqtgraph ya
+escalaban según el giro.
+
+## 0.7 Los anchos de leño temprano y tardío exportados **[error]**
+
+Dos errores en la exportación de EW/LW, los dos ya presentes en la 2.3.0, la
+primera versión en el repositorio:
+
+- **Los `_ew.rwl` y `_lw.rwl`** los armaba un recorrido propio del camino que
+  no cerraba los anillos con límite EW/LW: daba por terminado un anillo solo
+  si el punto siguiente también era un límite de anillo. Un radio con EW/LW
+  en todos los anillos salía con **un solo valor**; uno con EW/LW en algunos,
+  con varios anillos sumados en uno y los años corridos. Además no sumaba al
+  leño temprano el tramo hasta el límite EW/LW.
+- **Las columnas `EW_mm` y `LW_mm`** de Excel y CSV usaban la cuenta correcta,
+  pero emparejaban los anillos por posición con los años ya ordenados. Medido
+  de la corteza a la médula, cada anillo recibía el EW/LW del anillo opuesto.
+
+Ahora los tres formatos usan una sola cuenta, la de las columnas, emparejada
+por año. Probado con dos radios de 60 anillos, uno en cada sentido, con EW al
+30 % del anillo en un extremo, al 70 % en el otro y 8 anillos sin límite: en
+Tucson y en las tablas EW + LW da el ancho total en todos los anillos, cada
+proporción cae en su año, y los anillos sin límite quedan vacíos (en Tucson,
+como hueco) en vez de contarse como leño temprano entero. **Conviene volver a
+exportar los EW/LW de radios exportados antes.**
 
 ---
 

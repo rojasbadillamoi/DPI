@@ -81,7 +81,7 @@ El visor central de DPI permite trabajar con imágenes PNG, JPG y TIFF de cualqu
 - **Visualización por canal**: selector de canal de visualización (RGB, R, G, B, Gris) con atajos numéricos `1`–`5`. Incluye sliders de brillo y contraste implementados con tabla LUT de 256 entradas, eficientes para imágenes de 500 MB o más. Los ajustes se guardan por especie y canal entre sesiones.
 - **Gráfico en vivo con crosshair**: el gráfico de anchuras se actualiza en tiempo real mientras se mide. Al pasar el mouse por encima, un crosshair muestra el año y los valores de todas las series visibles. Al hacer clic en el gráfico, la imagen se centra automáticamente en el anillo correspondiente con un indicador visual transitorio.
 - **Múltiples radios por imagen**: permite guardar varios radios medidos sobre la misma imagen (p. ej. A, B, C de la misma sección), visualizarlos superpuestos con colores distintos y editarlos de forma independiente. Un clic en la leyenda del gráfico oculta una serie y sus correlaciones, para comparar un solo radio con la maestra.
-- **Exportar todo**: guarda todos los radios terminados de una vez, cada uno en su propio archivo con el identificador que se le dio.
+- **Exportar todo**: guarda todos los radios terminados de una vez, cada uno en su propio archivo con el identificador que se le dio, o todos juntos en un `.rwl` (una serie por radio) o en un Excel o CSV (una columna por radio).
 - **Pantallas pequeñas**: `🤏 Compacto` deja solo los íconos de botones y pestañas (el nombre aparece al dejar el mouse encima), y `🔍 100 %` agranda o achica todo el programa, de 75 % a 200 %.
 - **Persistencia automática del progreso**: el estado de medición se guarda automáticamente en un archivo sidecar oculto junto a la imagen y se restaura al volver a abrirla.
 - **Historial deshacer/rehacer**: hasta 50 pasos (`Ctrl+Z` / `Ctrl+Y`).
@@ -119,7 +119,7 @@ El módulo de auto-detección propone automáticamente los límites de anillos a
 
 **Pipeline completo:**
 
-1. El usuario activa el modo Auto-detect y hace clic en la médula y luego en la corteza.
+1. El usuario activa el modo Auto-detect y hace clic en los dos extremos del radio, en el orden que indica la dirección de medición. Entre los dos clics, una línea y una franja verde muestran el tramo y el ancho que se van a leer, y una guía en la esquina de la imagen explica cada paso.
 2. Se extrae un perfil de intensidad a lo largo de esa línea, promediando una banda de N píxeles de ancho perpendicular al segmento en cada posición.
 3. El perfil se suaviza con un filtro Savitzky-Golay de ventana configurable.
 4. Se detectan mínimos o máximos locales con `scipy.signal.find_peaks` según los parámetros del perfil de especie activo.
@@ -418,7 +418,7 @@ cofechado.
 ### 7. Exportar
 
 1. Clic en `💾 Exp`.
-2. Elegir el radio y `💾 Exportar seleccionado…`, o `📦 Exportar todo…` para todos los radios terminados, cada uno en su archivo.
+2. Elegir el radio y `💾 Exportar seleccionado…`, o `📦 Exportar todo…` para todos los radios terminados, cada uno en su archivo o todos en uno.
 3. Elegir formato: **Tucson (.rwl/.txt)**, **CSV**, **Excel (.xlsx)** o **CooRecorder (.pos)**.
 4. Las anomalías, los checkboxes de médula/corteza y los datos de estimación de pith se guardan automáticamente en el sidecar oculto junto al `.rwl`.
 

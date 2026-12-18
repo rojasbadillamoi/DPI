@@ -352,9 +352,14 @@ class PestanaCofecha(QWidget):
         if (obj is self.texto.viewport()
                 and event.type() == QEvent.Type.Wheel
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            delta = event.angleDelta().y()
-            if delta:
-                self._cambiar_zoom(1 if delta > 0 else -1)
+            # Un punto de letra por clic de rueda. Con el touchpad, cada
+            # evento chico contaba como un punto y la letra se disparaba.
+            if not hasattr(self, "_pasos_rueda"):
+                from modulo_interfaz import PasosRueda
+                self._pasos_rueda = PasosRueda()
+            pasos = self._pasos_rueda.pasos(event)
+            if pasos:
+                self._cambiar_zoom(pasos)
             return True
         return super().eventFilter(obj, event)
 

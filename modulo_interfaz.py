@@ -77,6 +77,53 @@ def _cfg() -> QSettings:
     return QSettings("MoiCedrus", "DendroAnillos")
 
 
+# ── Rueda del mouse y touchpad ────────────────────────────────────────────
+
+def factor_zoom_rueda(event, por_clic: float = 1.25) -> float | None:
+    """Factor de zoom para un evento de rueda, parejo con mouse o touchpad.
+
+    Una rueda de mouse manda ±120 por clic; un touchpad manda decenas de
+    eventos chicos en cada gesto. Con un factor fijo por evento, el touchpad
+    hacía un zoom desbocado. Acá el factor es proporcional al giro: con el
+    touchpad, 200 px de desplazamiento duplican el zoom; con la rueda,
+    `por_clic` por cada clic. Devuelve None si el evento no trae giro.
+    """
+    pixel = event.pixelDelta()
+    angulo = event.angleDelta()
+    if not pixel.isNull():
+        dy = pixel.y()
+        if dy == 0:
+            return None
+        factor = 1.0 + dy / 200.0
+    elif not angulo.isNull():
+        dy = angulo.y()
+        if dy == 0:
+            return None
+        factor = por_clic ** (dy / 120.0)
+    else:
+        return None
+    # Sin saltos enormes en un solo evento
+    return max(0.5, min(2.0, factor))
+
+
+class PasosRueda:
+    """Convierte la rueda en pasos enteros, uno por clic de rueda.
+
+    Para lo que avanza de a un paso (el tamaño de letra, por ejemplo): los
+    deltas chicos del touchpad se acumulan hasta sumar un clic, en vez de
+    contar cada evento como un paso entero.
+    """
+
+    def __init__(self):
+        self._resto = 0
+
+    def pasos(self, event) -> int:
+        self._resto += event.angleDelta().y()
+        n = int(self._resto / 120)
+        self._resto -= n * 120
+        return n
+
+
 # ── Escala ────────────────────────────────────────────────────────────────
 
 def escala_guardada() -> float:
