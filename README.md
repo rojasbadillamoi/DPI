@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/UI-PyQt6-green.svg)](https://riverbankcomputing.com/software/pyqt/)
-[![Versión](https://img.shields.io/badge/versión-2.6.0-orange.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versión-2.7.0-orange.svg)](CHANGELOG.md)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22780901.svg)](https://doi.org/10.5281/zenodo.22780901)
 
 > 📖 **¿Vienes a usarlo, no a leer la ficha técnica?** Parte por el
@@ -80,7 +80,9 @@ El visor central de DPI permite trabajar con imágenes PNG, JPG y TIFF de cualqu
 - **Vista dividida (`Ctrl+B`)**: abre un segundo panel de solo lectura con zoom y posición independientes. Puede mostrar la misma imagen en una zona distinta o cualquier otra imagen abierta en otra pestaña, con sincronización de zoom opcional.
 - **Visualización por canal**: selector de canal de visualización (RGB, R, G, B, Gris) con atajos numéricos `1`–`5`. Incluye sliders de brillo y contraste implementados con tabla LUT de 256 entradas, eficientes para imágenes de 500 MB o más. Los ajustes se guardan por especie y canal entre sesiones.
 - **Gráfico en vivo con crosshair**: el gráfico de anchuras se actualiza en tiempo real mientras se mide. Al pasar el mouse por encima, un crosshair muestra el año y los valores de todas las series visibles. Al hacer clic en el gráfico, la imagen se centra automáticamente en el anillo correspondiente con un indicador visual transitorio.
-- **Múltiples radios por imagen**: permite guardar varios radios medidos sobre la misma imagen (p. ej. A, B, C de la misma sección), visualizarlos superpuestos con colores distintos y editarlos de forma independiente.
+- **Múltiples radios por imagen**: permite guardar varios radios medidos sobre la misma imagen (p. ej. A, B, C de la misma sección), visualizarlos superpuestos con colores distintos y editarlos de forma independiente. Un clic en la leyenda del gráfico oculta una serie y sus correlaciones, para comparar un solo radio con la maestra.
+- **Exportar todo**: guarda todos los radios terminados de una vez, cada uno en su propio archivo con el identificador que se le dio.
+- **Pantallas pequeñas**: `🤏 Compacto` deja solo los íconos de botones y pestañas (el nombre aparece al dejar el mouse encima), y `🔍 100 %` agranda o achica todo el programa, de 75 % a 200 %.
 - **Persistencia automática del progreso**: el estado de medición se guarda automáticamente en un archivo sidecar oculto junto a la imagen y se restaura al volver a abrirla.
 - **Historial deshacer/rehacer**: hasta 50 pasos (`Ctrl+Z` / `Ctrl+Y`).
 - **Tooltip por año**: al pasar el cursor sobre un punto marcado en la imagen, aparece el año asignado.
@@ -415,19 +417,20 @@ cofechado.
 
 ### 7. Exportar
 
-1. Clic en `💾 Exportar`.
-2. Elegir formato: **Tucson (.rwl/.txt)**, **CSV** o **Excel (.xlsx)**.
-3. Las anomalías, los checkboxes de médula/corteza y los datos de estimación de pith se guardan automáticamente en el sidecar oculto junto al `.rwl`.
+1. Clic en `💾 Exp`.
+2. Elegir el radio y `💾 Exportar seleccionado…`, o `📦 Exportar todo…` para todos los radios terminados, cada uno en su archivo.
+3. Elegir formato: **Tucson (.rwl/.txt)**, **CSV**, **Excel (.xlsx)** o **CooRecorder (.pos)**.
+4. Las anomalías, los checkboxes de médula/corteza y los datos de estimación de pith se guardan automáticamente en el sidecar oculto junto al `.rwl`.
 
 ### 8. Múltiples radios por imagen
 
 Para muestras con más de un radio (p. ej., sección transversal con radios A, B, C):
 
 1. Medir el primer radio normalmente.
-2. `💾 Guardar radio` → asignar un identificador.
+2. `✅ Terminar Radio` → asignar un identificador.
 3. El lienzo queda limpio para medir el siguiente radio.
 4. Los radios guardados se muestran superpuestos con colores distintos y pueden activarse/desactivarse individualmente desde la lista de radios.
-5. Cada radio se exporta de forma independiente.
+5. Cada radio se exporta de forma independiente, o todos juntos con `📦 Exportar todo…`.
 
 ### 9. Co-datar y verificar
 

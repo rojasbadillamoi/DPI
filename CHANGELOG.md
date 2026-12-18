@@ -1,12 +1,99 @@
 # DPI — Registro de cambios
 
-**Dendro Pixel Interface 2.6.0 · Suite MoiCedrus**
-Desde la versión 2.0.0 hasta la 2.6.0
+**Dendro Pixel Interface 2.7.0 · Suite MoiCedrus**
+Desde la versión 2.0.0 hasta la 2.7.0
 
 Cada cambio dice qué se hizo y, cuando corresponde, con qué evidencia se
 decidió. Los que corrigen un error real de DPI van marcados con **[error]**;
 los que acercan el programa a COFECHA, con **[fidelidad]**; los que agregan
 capacidad, con **[nuevo]**.
+
+---
+
+# 0. Versión 2.7.0 — pantallas pequeñas y exportar todo
+
+Cinco cambios pedidos desde el uso, todos en la interfaz: ninguno toca un
+cálculo, así que las series, las correlaciones y los informes salen iguales que
+en la 2.6.0.
+
+## 0.0 Modo compacto **[nuevo]**
+
+`🤏 Compacto`, arriba a la derecha junto a las pestañas, deja solo los íconos
+de los botones y de las pestañas de la ventana principal. El nombre completo
+pasa a la ayuda emergente, junto con la explicación que el botón ya tenía. El
+programa recuerda el modo para la próxima vez.
+
+El ícono es el símbolo con que ya empieza cada botón («💾 Exp» → «💾»), y
+los botones que cambian de texto, como «🔽 Gráfico», cambian también de ícono.
+El código del programa sigue leyendo el nombre completo, así que nada que
+dependa del texto de un botón cambia de comportamiento. Ocho botones
+quedaban con el mismo ícono que un vecino y llevan una forma propia solo en
+este modo: los cuatro de intensidad del azul llevan «BI» (`🎨BI`, `📊BI`,
+`💾BI`, `👁BI`), la autodetección `🔍Auto`, y en el panel de Co-Datación
+`📊Ref`, `📊vs` y `🦴` para el skeleton plot. Quedan fuera, con sus palabras,
+los diálogos y los paneles que se despliegan (como `🔧 Herramientas`), que se
+abren un momento, los títulos de las secciones plegables y los botones sin
+ícono.
+
+Los botones compactos pierden también el ancho mínimo de 80 px pensado para
+palabras. Con eso la ventana necesita 1130 × 635 px en vez de 1572 × 639: cabe
+en una pantalla de 1366 × 768.
+
+El orden de las pestañas, que se guarda por nombre, se sigue guardando con el
+nombre completo aunque la pestaña muestre solo el ícono.
+
+## 0.1 Escala de toda la interfaz **[nuevo]**
+
+`🔍 100 %`, al lado del anterior, agranda o achica todo el programa por igual,
+de 75 % a 200 %: letras, botones, íconos, gráficos y márgenes. Funciona con el
+modo compacto o sin él.
+
+Se aplica al reiniciar, porque Qt solo puede escalar la interfaz completa al
+arrancar (`QT_SCALE_FACTOR`). Agrandar solo las letras en vivo dejaba cortados
+los campos y botones de ancho fijo, que son muchos. `Reiniciar ahora` cierra
+DPI y lo vuelve a abrir con las mismas imágenes; lo medido ya se guardaba solo
+con cada cambio. Si `QT_SCALE_FACTOR` ya viene puesto desde la terminal, manda
+ese valor y el menú lo avisa.
+
+## 0.2 Exportar todos los radios de una vez **[nuevo]**
+
+La ventana de `💾 Exp` pasó de una lista desplegable a dos partes: `💾 Exportar
+seleccionado…`, que hace lo de siempre, y `📦 Exportar todo…`, que guarda cada
+radio terminado en su propio archivo, con el identificador que se le dio al
+terminarlo, en la carpeta que se elija. Formatos: Tucson, Excel, CSV o `.pos`.
+
+- Los caracteres que un nombre de archivo no admite (`/`, `:`…) se cambian por
+  `_`; si dos radios quedan con el mismo nombre, el segundo lleva `_2`.
+- Si alguno de los archivos ya existe, pregunta una vez si reemplazarlos o
+  dejarlos.
+- Cada radio lleva sus archivos de EW/LW si los tiene, y su archivo lateral de
+  anomalías con su propio código y solo las anomalías de sus años.
+- En Tucson el código de la serie se corta a 8 caracteres: si dos radios
+  comparten los primeros 8, el aviso final lo dice.
+- El radio en progreso no entra: no tiene identificador hasta terminarlo.
+
+La escritura de un radio quedó en una sola función que usan las dos
+exportaciones, así que el archivo de un radio sale igual por cualquiera de los
+dos caminos.
+
+## 0.3 La leyenda del gráfico se lleva también las correlaciones **[nuevo]**
+
+En el gráfico de la pestaña de medición, un clic en una serie de la leyenda la
+ocultaba, pero sus correlaciones con la maestra seguían arriba y abajo del
+gráfico. Ahora se van con ella: para comparar un solo radio con la maestra
+basta con ocultar los demás. Si se oculta la serie que hace de maestra, no se
+muestra ninguna correlación.
+
+La leyenda de una serie oculta ahora sí queda en gris. Antes el cambio de color
+no se dibujaba.
+
+## 0.4 Un radio apagado volvía a aparecer al hacer zoom **[error]**
+
+Al desmarcar un radio terminado en la lista de la derecha desaparecía de la
+imagen, pero volvía con el primer zoom. Cada zoom redibuja los radios
+terminados desde cero, y el redibujo no sabía cuáles estaban apagados. Ahora
+la vista los recuerda. Al terminar, editar o eliminar un radio, el apagado se
+olvida.
 
 ---
 

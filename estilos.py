@@ -317,6 +317,17 @@ def paleta(oscuro: bool):
 _estilo_fijado = False
 
 
+# Modo compacto (modulo_interfaz): los botones y pestañas que muestran solo
+# su ícono no necesitan el ancho mínimo pensado para palabras; sin esto
+# quedaban igual de anchos y el modo no ahorraba espacio.
+ESTILO_COMPACTO = """
+    QPushButton[dpi_compacto="true"] {
+        min-width: 0px; padding-left: 6px; padding-right: 6px;
+    }
+    QTabBar[dpi_compacto="true"]::tab { min-width: 0px; padding: 6px 12px; }
+"""
+
+
 def aplicar_tema(app, oscuro: bool, estilo_extra: str = ""):
     """Aplica el tema completo —estilo, paleta y hoja de estilos— a la app.
 
@@ -339,7 +350,7 @@ def aplicar_tema(app, oscuro: bool, estilo_extra: str = ""):
 
     app.setPalette(paleta(oscuro))
     base = ESTILO_OSCURO if oscuro else ESTILO_CLARO
-    app.setStyleSheet(base + estilo_extra)
+    app.setStyleSheet(base + ESTILO_COMPACTO + estilo_extra)
 
 
 def tema_del_sistema(app) -> bool:

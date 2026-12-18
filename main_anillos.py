@@ -12,7 +12,7 @@ import sys
 import os
 import logging
 
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QTabWidget,
     QWidget, QVBoxLayout, QHBoxLayout,
@@ -28,6 +28,7 @@ from modulo_medicion import PestanaImagen, ExportadorDendro
 from modulo_codatacion import (
     PanelCodatacion, VentanaCronologia, VentanaSkeletonPlot)
 from modulo_unir import DialogoUnirRwl
+import modulo_interfaz as _ui
 
 
 # =============================================================================
@@ -55,7 +56,20 @@ class VentanaAnillos(QMainWindow):
         self.exportador = ExportadorDendro(self)
         self._aplicar_estilo()
         self._construir_ui()
+        # Modo compacto (solo íconos) y escala de toda la interfaz. Los
+        # controles van en la esquina de las pestañas principales para
+        # tenerlos a mano en todas.
+        _ui.iniciar(self)
+        self._tabs.setCornerWidget(_ui.crear_controles(self),
+                                   Qt.Corner.TopRightCorner)
         self._restaurar_geometria()
+        # Tras «Reiniciar ahora» (cambio de escala), volver a abrir las
+        # imágenes que estaban abiertas.
+        reabrir = _ui.tomar_imagenes_a_reabrir()
+        if reabrir:
+            from PyQt6.QtCore import QTimer
+            self._cola_rutas = reabrir
+            QTimer.singleShot(0, self._abrir_siguiente_imagen)
 
         # Atajo para maximizar/restaurar desde dentro del programa. El doble
         # clic en la barra de título lo maneja el gestor de ventanas del
@@ -240,7 +254,9 @@ class VentanaAnillos(QMainWindow):
     def _guardar_orden_pestanas(self, *args):
         """Guarda el orden actual de las pestañas (por su texto) para
         restaurarlo la próxima vez que se abra el programa."""
-        orden = [self._tabs.tabText(i) for i in range(self._tabs.count())]
+        # El nombre completo: en modo compacto la pestaña muestra solo el ícono.
+        barra = self._tabs.tabBar()
+        orden = [_ui.texto_de_pestana(barra, i) for i in range(self._tabs.count())]
         QSettings("MoiCedrus", "DendroAnillos").setValue(
             "orden_pestanas", orden)
 
@@ -398,6 +414,9 @@ class VentanaAnillos(QMainWindow):
         QLabel {{ color: {color_texto}; }}
         """
         aplicar_tema(QApplication.instance(), self._modo_oscuro, estilo_extra)
+        # La hoja nueva vuelve a fijar los anchos mínimos: en modo compacto
+        # hay que ajustarlos otra vez al ícono.
+        _ui.aplicar()
 
     # ── Imágenes ──────────────────────────────────────────────────────────
 
@@ -575,6 +594,7 @@ if __name__ == "__main__":
     logging.basicConfig(
         level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     from constantes import configurar_aplicacion
+    _ui.aplicar_escala_al_iniciar()
     app = QApplication(sys.argv)
     configurar_aplicacion(app)
     ventana = VentanaAnillos()

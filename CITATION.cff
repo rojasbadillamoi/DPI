@@ -23,8 +23,8 @@ authors:
     given-names: "Moisés E."
     orcid: "https://orcid.org/0000-0002-1101-2280"
 
-version: "2.6.0"
-date-released: "2026-12-11"
+version: "2.7.0"
+date-released: "2026-12-18"
 
 # DOI de concepto: apunta siempre a la versión más reciente en Zenodo. No hay
 # que cambiarlo al publicar una versión nueva; Zenodo genera además un DOI

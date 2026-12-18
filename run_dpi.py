@@ -77,6 +77,9 @@ def main():
     from PyQt6.QtWidgets import QApplication
 
     from constantes import configurar_aplicacion
+    # La escala de la interfaz solo se puede fijar antes de crear la app.
+    from modulo_interfaz import aplicar_escala_al_iniciar
+    aplicar_escala_al_iniciar()
     app = QApplication(sys.argv)
     configurar_aplicacion(app)
 

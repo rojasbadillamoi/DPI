@@ -21,6 +21,24 @@ Cinco pestañas, y el trabajo pasa por ellas en este orden:
 
 No tienes que exportar ni cambiar de programa entre una y otra.
 
+### Pantallas pequeñas
+
+Arriba a la derecha, junto a las pestañas, hay dos controles que sirven en
+todas:
+
+- `🤏 Compacto` deja solo los íconos de los botones y de las pestañas. El
+  nombre de cada uno aparece al dejar el mouse encima. Las ventanas que se
+  abren un momento —diálogos y los paneles que se despliegan, como el de
+  `🔧 Herramientas`— conservan sus palabras. El programa recuerda el modo para
+  la próxima vez.
+- `🔍 100 %` agranda o achica todo el programa por igual, de 75 % a 200 %:
+  letras, botones, íconos y gráficos. Se aplica al reiniciar: `Reiniciar
+  ahora` cierra DPI y lo vuelve a abrir con las mismas imágenes y lo medido
+  en ellas. Funciona con el modo compacto o sin él.
+
+En una pantalla de 1366 × 768, el modo compacto basta para que todo quepa; en
+una más chica, súmale la escala al 85 % o al 75 %.
+
 ---
 
 ## Instalar
@@ -59,7 +77,7 @@ formas de actualizar:
   que es más nuevo y reemplaza el anterior:
 
   ```bash
-  sudo apt install ./dendro-pixel-interface-dpi_2.6.0_all.deb
+  sudo apt install ./dendro-pixel-interface-dpi_2.7.0_all.deb
   ```
 
 - **Sin terminal**: desinstala DPI desde el Centro de Aplicaciones y vuelve a
@@ -153,6 +171,10 @@ necesitas para el pith offset y para el ITRDB.
   dos muestras lado a lado.
 - **El gráfico en vivo**: haz clic en un año del gráfico y la imagen se centra
   en ese anillo. Es la forma más rápida de ir a ver un valor que se ve raro.
+  Con varios radios, un clic en el nombre de una serie en la leyenda la oculta
+  y se lleva también sus correlaciones; otro clic la devuelve. Así comparas un
+  solo radio con la maestra. Si ocultas la que hace de maestra, no se muestra
+  ninguna correlación.
 
 ### Leño temprano y tardío
 
@@ -231,14 +253,23 @@ estimados contaminaría el cofechado de toda la colección.
 Para una sección con radios A, B, C:
 
 1. Mides el primero.
-2. `💾 Guardar radio`, le das identificador.
-3. El lienzo queda limpio para el siguiente. Los guardados quedan superpuestos
-   en colores distintos, y los activas o apagas desde la lista de la derecha.
+2. `✅ Terminar Radio`, le das identificador.
+3. El lienzo queda limpio para el siguiente. Los terminados quedan superpuestos
+   en colores distintos, y los activas o apagas desde la lista de la derecha
+   (el que apagas sigue apagado aunque hagas zoom).
 
-`💾 Exportar` ofrece Tucson (`.rwl`/`.txt`), CSV o Excel. Las anomalías, los
-casilleros de médula/corteza y el pith offset van automáticamente a un archivo
-lateral oculto `.<nombre>.anom.json`, que se vuelve a cargar solo cuando
-reimportas el `.rwl`.
+`💾 Exp` exporta un radio en Tucson (`.rwl`/`.txt`), CSV, Excel o `.pos`. Las
+anomalías, los casilleros de médula/corteza y el pith offset van
+automáticamente a un archivo lateral oculto `.<nombre>.anom.json`, que se
+vuelve a cargar solo cuando reimportas el `.rwl`.
+
+En la misma ventana, `📦 Exportar todo…` guarda **todos los radios
+terminados** de la imagen de una vez: eliges el formato y la carpeta, y cada
+radio va a su propio archivo con el identificador que le diste (`ACI01A.rwl`,
+`ACI01B.rwl`…). Si alguno ya existe, pregunta si reemplazarlos o dejarlos. El
+radio en progreso no entra: termínalo antes. En Tucson el código de la serie
+dentro del archivo tiene 8 caracteres; si dos radios comparten los primeros 8,
+el aviso final te lo dice.
 
 El progreso se guarda solo mientras mides, en un archivo lateral junto a la
 imagen. Si se cierra el programa, al reabrir la imagen está todo.
@@ -743,7 +774,7 @@ Rydval et al. (2014) si usas intensidad de madera.
 
 ---
 
-*Manual de **DPI 2.6.0**. Las capturas se tomaron en 2.3: entre esa versión y
+*Manual de **DPI 2.7.0**. Las capturas se tomaron en 2.3: entre esa versión y
 esta cambió el orden de las pestañas, no su contenido.
 Software libre bajo GPL v3 · <https://rojasbadillamoi.github.io/DPI/>
 Dudas y errores: moisese.rojasbadilla@gmail.com*

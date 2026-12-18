@@ -6904,6 +6904,9 @@ class SeccionColapsable(QWidget):
             }
         """)
         self.btn_toggle.clicked.connect(self.toggle)
+        # Es el título de la sección, no una función: el modo compacto lo
+        # dejaría como «▶» y todas las secciones se verían iguales.
+        self.btn_toggle.setProperty("dpi_sin_compactar", True)
         layout.addWidget(self.btn_toggle)
 
         # Contenedor sin background propio. La indentación visual viene de

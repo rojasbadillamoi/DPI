@@ -1061,6 +1061,11 @@ class VistaInteractiva(QGraphicsView):
         self._items_lineas: list = []
         self._items_textos: list = []
         self.items_caminos_inactivos: dict = {}
+        # Radios terminados que el usuario ocultó (casilla sin marcar en la
+        # lista). La vista los recuerda porque cargar_caminos_inactivos
+        # redibuja todo desde cero —con cada zoom, entre otras cosas— y sin
+        # esto los volvía a mostrar.
+        self._caminos_ocultos: set[str] = set()
 
         # Estado de interacción
         self.modo_actual: int = MODO_ANADIR
@@ -4209,8 +4214,15 @@ class VistaInteractiva(QGraphicsView):
                 "lineas": lineas,
                 "textos": textos,
             }
+            if nombre in self._caminos_ocultos:
+                for item in puntos + lineas + textos:
+                    item.setVisible(False)
 
     def toggle_camino_inactivo(self, nombre: str, visible: bool):
+        if visible:
+            self._caminos_ocultos.discard(nombre)
+        else:
+            self._caminos_ocultos.add(nombre)
         if nombre in self.items_caminos_inactivos:
             visuales = self.items_caminos_inactivos[nombre]
             for item in (
@@ -5990,14 +6002,27 @@ class PestanaImagen(QWidget):
             if sr.contains(pos) or lr.contains(pos):
                 if nombre in self._series_ocultas:
                     self._series_ocultas.discard(nombre)
-                    item.setVisible(True)
-                    label.setAttr("color", "FFFFFF")
                 else:
                     self._series_ocultas.add(nombre)
-                    item.setVisible(False)
-                    label.setAttr("color", "666666")
                 ev.accept()
+                # Redibujar entero: además de mostrar u ocultar la curva,
+                # las correlaciones se rehacen solo con las series visibles.
+                self._actualizar_grafico_unificado()
                 return
+
+    def _atenuar_leyenda_ocultas(self):
+        """Pone en gris la leyenda de las series ocultas.
+
+        La leyenda se rearma con cada redibujado; sin esto una serie oculta
+        volvía a aparecer en blanco aunque su curva siguiera apagada.
+        """
+        for nombre, item in self._plot_items.items():
+            if nombre not in self._series_ocultas:
+                continue
+            for s, l in self._legend.items:
+                if s.item is item:
+                    l.setText(l.text, color="#777777")
+                    break
 
     def _normalizar(self, valores: list) -> list:
         """Z-score. Si std≈0 devuelve ceros."""
@@ -6494,15 +6519,25 @@ class PestanaImagen(QWidget):
             if nombre_m in self._series_ocultas:
                 item_m.setVisible(False)
 
+        self._atenuar_leyenda_ocultas()
+
         # ── Correlaciones por segmento sobre el gráfico ─────────────────
         # Excluir de correlación la serie que ES la maestra (no tiene
         # sentido correlacionarla consigo misma). Funciona tanto si la
         # maestra es interna como si es externa.
+        #
+        # Las series ocultas desde la leyenda tampoco se correlacionan: así
+        # se puede comparar una sola serie con la maestra apagando las
+        # demás. Si la que se oculta es la maestra, no hay contra qué
+        # comparar y las correlaciones desaparecen.
         entradas_corr = [e for e in entradas
                          if not (maestra and e[0] == maestra[0]
-                                 and not es_maestra_externa)]
-        self._dibujar_segmentos_correlacion(pw, entradas_corr, maestra)
-        self._actualizar_correlaciones_texto(entradas_corr, maestra)
+                                 and not es_maestra_externa)
+                         and e[0] not in self._series_ocultas]
+        maestra_corr = (maestra if maestra is not None
+                        and maestra[0] not in self._series_ocultas else None)
+        self._dibujar_segmentos_correlacion(pw, entradas_corr, maestra_corr)
+        self._actualizar_correlaciones_texto(entradas_corr, maestra_corr)
 
         # ── Encuadre del gráfico ────────────────────────────────────────
         # Antes se forzaba autoRange() en CADA llamada. Como esta función se
@@ -6656,6 +6691,9 @@ class PestanaImagen(QWidget):
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked)
         self.lista_caminos.addItem(item)
+        # Un radio recién terminado se ve, aunque otro con su mismo nombre
+        # se hubiera ocultado antes.
+        self.vista._caminos_ocultos.discard(nombre)
 
         self.vista.limpiar_historial()
         self.datos_medidos.clear()
@@ -6715,6 +6753,7 @@ class PestanaImagen(QWidget):
 
         nombre = items[0].text()
         datos = self.caminos_guardados.pop(nombre)
+        self.vista._caminos_ocultos.discard(nombre)
 
         self.vista.limpiar_historial()
         self.datos_medidos.clear()
@@ -6802,6 +6841,7 @@ class PestanaImagen(QWidget):
         for item in items:
             nombre = item.text()
             self.caminos_guardados.pop(nombre, None)
+            self.vista._caminos_ocultos.discard(nombre)
             self.lista_caminos.takeItem(self.lista_caminos.row(item))
 
         # Redibujar TODOS los caminos inactivos restantes desde cero.
@@ -7369,38 +7409,33 @@ class PestanaImagen(QWidget):
     # -------------------------------------------------------------------------
 
     def _ejecutar_exportacion(self):
+        from dialogo_exportar import DialogoExportar, EN_PROGRESO
         opciones = []
         if self.datos_medidos:
-            opciones.append("Radio Actual (En progreso)")
+            opciones.append(EN_PROGRESO)
         opciones.extend(list(self.caminos_guardados.keys()))
         if not opciones:
             return QMessageBox.warning(self, "Aviso", "No hay radios para exportar.")
 
-        seleccion, ok = QInputDialog.getItem(
-            self, "Exportar", "Seleccione el radio a exportar:", opciones, 0, False
-        )
-        if not ok or not seleccion:
+        dlg = DialogoExportar(
+            opciones, n_terminados=len(self.caminos_guardados),
+            hay_en_progreso=bool(self.datos_medidos), parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        if dlg.accion == "todo":
+            return self._exportar_todos(dlg.formato)
+        seleccion = dlg.seleccion
+        if not seleccion:
             return
 
-        if seleccion == "Radio Actual (En progreso)":
+        if seleccion == EN_PROGRESO:
             datos = self.datos_medidos
             codigo = self.input_codigo.text().strip()
-            anomalias_export = self.vista.anomalias
             # Para EW/LW: usar el estado en vivo de la vista
             coords_export = self.vista.coordenadas_anillos
             saltos_export = self.vista.es_salto
         else:
-            datos = self.caminos_guardados[seleccion]["datos_medidos"]
-            codigo = seleccion
-            anom_data = self.caminos_guardados[seleccion].get("anomalias", {})
-            anomalias_export = anom_data
-            # Para EW/LW: usar los coords/saltos GUARDADOS del radio elegido,
-            # NO los de la vista en vivo (que pueden estar vacíos o ser de
-            # otro radio en progreso). Este era el bug que hacía que el
-            # usuario nunca pudiera "guardar" la info de EW/LW de un radio
-            # ya finalizado.
-            coords_export = self.caminos_guardados[seleccion].get("coords", [])
-            saltos_export = self.caminos_guardados[seleccion].get("es_salto", [])
+            datos, codigo, coords_export, saltos_export = self._datos_de_radio(seleccion)
 
         if not codigo:
             return QMessageBox.warning(self, "Aviso", "El radio no tiene nombre/código.")
@@ -7410,7 +7445,6 @@ class PestanaImagen(QWidget):
         carpeta = _ultima_carpeta()
         ruta_sugerida = os.path.join(carpeta, codigo) if carpeta else codigo
 
-        # Diálogo de guardado para capturar ruta y guardar sidecar
         ruta, fmt = QFileDialog.getSaveFileName(
             self, "Guardar", ruta_sugerida,
             "Formato Tucson (*.txt *.rwl);;Excel (*.xlsx);;CSV (*.csv);;"
@@ -7426,16 +7460,19 @@ class PestanaImagen(QWidget):
         # Guardar la ruta elegida
         _ultima_carpeta(ruta)
 
-        # ── Exportación a .pos (CooRecorder) ──
-        # Solo coordenadas (en mm) + DPI + año de corteza, para compartir la
-        # medición e interoperar con CooRecorder u otros programas. Las
-        # anomalías y la info de EW/LW se exportan por separado.
         if "*.pos" in fmt or ruta.lower().endswith(".pos"):
+            tipo = "pos"
+        elif "*.csv" in fmt:
+            tipo = "csv"
+        elif "*.xlsx" in fmt:
+            tipo = "xlsx"
+        else:
+            tipo = "rwl"
+
+        if tipo == "pos":
             try:
-                anio_corteza = max((d["anio"] for d in datos), default=None)
-                dpi = self.vista.pixeles_por_mm * MM_POR_PULGADA
-                self._escribir_pos(ruta, coords_export, saltos_export,
-                                   dpi, anio_corteza, codigo)
+                self._escribir_radio(ruta, tipo, codigo, datos,
+                                     coords_export, saltos_export)
                 QMessageBox.information(
                     self, "Éxito",
                     f"Medición exportada en formato .pos:\n{ruta}\n\n"
@@ -7445,52 +7482,10 @@ class PestanaImagen(QWidget):
                 QMessageBox.critical(
                     self, "Error", f"No se pudo exportar .pos:\n{exc}")
             return
-        
+
         try:
-            import pandas as pd
-            anios  = [d["anio"]     for d in sorted(datos, key=lambda d: d["anio"])]
-            anchos = [d["ancho_mm"] for d in sorted(datos, key=lambda d: d["anio"])]
-
-            # Calcular EW/LW por anillo si hay límites — para incluir como
-            # columnas extras en CSV/Excel.
-            ppm = self.vista.pixeles_por_mm
-            anchos_ewlw = None
-            tiene_ewlw_en_radio = any(_es_ewlw(v) for v in saltos_export)
-            if tiene_ewlw_en_radio and coords_export:
-                try:
-                    anchos_ewlw = _calcular_anchos_ewlw_por_anillo(
-                        coords_export, saltos_export, ppm
-                    )
-                    # Alinear largo con datos por seguridad
-                    if len(anchos_ewlw) != len(datos):
-                        anchos_ewlw = None
-                except Exception as exc:
-                    logger.warning("No se pudo calcular EW/LW para tabla: %s", exc)
-                    anchos_ewlw = None
-
-            if "*.csv" in fmt:
-                ExportadorDendro._exportar_tabular(
-                    codigo, anios, anchos, ruta, "csv",
-                    anchos_ewlw=anchos_ewlw)
-            elif "*.xlsx" in fmt:
-                ExportadorDendro._exportar_tabular(
-                    codigo, anios, anchos, ruta, "xlsx",
-                    anchos_ewlw=anchos_ewlw)
-            else:
-                mediciones_int = [int(round(m * 1000)) for m in anchos]
-                ExportadorDendro._escribir_tucson(codigo, anios[0], mediciones_int, ruta)
-
-            # Exportar EW/LW si hay límites marcados en el radio elegido
-            # (no en la vista en vivo, que puede ser distinta).
-            tiene_ewlw = any(_es_ewlw(v) for v in saltos_export)
-            if tiene_ewlw:
-                self._exportar_ewlw(
-                    codigo, ruta,
-                    coords=coords_export,
-                    saltos=saltos_export,
-                    datos_medidos=datos,
-                )
-
+            self._escribir_radio(ruta, tipo, codigo, datos,
+                                 coords_export, saltos_export)
             QMessageBox.information(self, "Éxito", f"Exportado a:\n{ruta}")
             # Guardar sidecar junto al .rwl
             self._ultima_ruta_exportada = ruta
@@ -7498,6 +7493,176 @@ class PestanaImagen(QWidget):
         except Exception as exc:
             logger.error("Error al exportar: %s", exc)
             QMessageBox.critical(self, "Error", f"Fallo al exportar:\n{exc}")
+
+    def _datos_de_radio(self, nombre: str):
+        """Anchos, código, coordenadas y marcas de un radio terminado.
+
+        Para EW/LW se usan las coordenadas GUARDADAS del radio, NO las de la
+        vista en vivo (que pueden estar vacías o ser de otro radio en
+        progreso). Usar las de la vista era el error que impedía guardar la
+        información de EW/LW de un radio ya terminado.
+        """
+        guardado = self.caminos_guardados[nombre]
+        return (guardado["datos_medidos"], nombre,
+                guardado.get("coords", []), guardado.get("es_salto", []))
+
+    def _escribir_radio(self, ruta: str, tipo: str, codigo: str, datos: list,
+                        coords_export: list, saltos_export: list):
+        """Escribe un radio en `ruta`. `tipo` es "rwl", "csv", "xlsx" o "pos".
+
+        No muestra mensajes: los errores suben como excepción, para que la
+        exportación de un radio y la de todos los informen cada una a su
+        manera.
+        """
+        # ── .pos (CooRecorder) ──
+        # Solo coordenadas (en mm) + DPI + año de corteza, para compartir la
+        # medición e interoperar con CooRecorder u otros programas. Las
+        # anomalías y la info de EW/LW se exportan por separado.
+        if tipo == "pos":
+            anio_corteza = max((d["anio"] for d in datos), default=None)
+            dpi = self.vista.pixeles_por_mm * MM_POR_PULGADA
+            self._escribir_pos(ruta, coords_export, saltos_export,
+                               dpi, anio_corteza, codigo)
+            return
+
+        ordenados = sorted(datos, key=lambda d: d["anio"])
+        anios = [d["anio"] for d in ordenados]
+        anchos = [d["ancho_mm"] for d in ordenados]
+
+        # Calcular EW/LW por anillo si hay límites — para incluir como
+        # columnas extras en CSV/Excel.
+        ppm = self.vista.pixeles_por_mm
+        anchos_ewlw = None
+        tiene_ewlw = any(_es_ewlw(v) for v in saltos_export)
+        if tiene_ewlw and coords_export:
+            try:
+                anchos_ewlw = _calcular_anchos_ewlw_por_anillo(
+                    coords_export, saltos_export, ppm
+                )
+                # Alinear largo con datos por seguridad
+                if len(anchos_ewlw) != len(datos):
+                    anchos_ewlw = None
+            except Exception as exc:
+                logger.warning("No se pudo calcular EW/LW para tabla: %s", exc)
+                anchos_ewlw = None
+
+        if tipo in ("csv", "xlsx"):
+            ExportadorDendro._exportar_tabular(
+                codigo, anios, anchos, ruta, tipo, anchos_ewlw=anchos_ewlw)
+        else:
+            mediciones_int = [int(round(m * 1000)) for m in anchos]
+            ExportadorDendro._escribir_tucson(codigo, anios[0], mediciones_int, ruta)
+
+        # Exportar EW/LW si hay límites marcados en el radio elegido
+        # (no en la vista en vivo, que puede ser distinta).
+        if tiene_ewlw:
+            self._exportar_ewlw(
+                codigo, ruta,
+                coords=coords_export,
+                saltos=saltos_export,
+                datos_medidos=datos,
+            )
+
+    def _exportar_todos(self, tipo: str):
+        """«Exportar todo»: cada radio terminado a su propio archivo, con el
+        nombre que se le dio al terminarlo, en la carpeta que se elija."""
+        from dialogo_exportar import nombre_de_archivo, extension_de
+        from constantes import TUCSON_MAX_CHARS_ID
+
+        nombres = list(self.caminos_guardados.keys())
+        if not nombres:
+            return QMessageBox.information(
+                self, "Exportar todo", "No hay radios terminados.")
+
+        carpeta = QFileDialog.getExistingDirectory(
+            self, "Carpeta para los radios", _ultima_carpeta() or "",
+            QFileDialog.Option.DontUseNativeDialog)
+        if not carpeta:
+            return
+        _ultima_carpeta(os.path.join(carpeta, "_"))
+
+        ext = extension_de(tipo)
+        rutas = {}
+        for nombre in nombres:
+            base = nombre_de_archivo(nombre)
+            ruta = os.path.join(carpeta, base + ext)
+            # Dos nombres que quedan iguales al limpiarlos («A/1» y «A:1»)
+            # no deben pisarse entre sí.
+            k = 2
+            while ruta in rutas.values():
+                ruta = os.path.join(carpeta, f"{base}_{k}{ext}")
+                k += 1
+            rutas[nombre] = ruta
+
+        existentes = [r for r in rutas.values() if os.path.exists(r)]
+        dejados = 0
+        if existentes:
+            lista = "\n".join(f"  • {os.path.basename(r)}" for r in existentes[:8])
+            if len(existentes) > 8:
+                lista += f"\n  … y {len(existentes) - 8} más"
+            caja = QMessageBox(self)
+            caja.setIcon(QMessageBox.Icon.Question)
+            caja.setWindowTitle("Exportar todo")
+            caja.setText(f"{len(existentes)} de los archivos ya existen en "
+                         f"esa carpeta:\n\n{lista}")
+            b_reemplazar = caja.addButton("Reemplazarlos",
+                                          QMessageBox.ButtonRole.AcceptRole)
+            b_saltar = caja.addButton("Dejarlos y exportar el resto",
+                                      QMessageBox.ButtonRole.ActionRole)
+            caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+            caja.exec()
+            if caja.clickedButton() is b_saltar:
+                rutas = {n: r for n, r in rutas.items() if r not in existentes}
+                dejados = len(existentes)
+            elif caja.clickedButton() is not b_reemplazar:
+                return
+
+        hechos, fallidos = [], []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for nombre, ruta in rutas.items():
+                datos, codigo, coords, saltos = self._datos_de_radio(nombre)
+                if not datos:
+                    fallidos.append((nombre, "no tiene anillos medidos"))
+                    continue
+                try:
+                    self._escribir_radio(ruta, tipo, codigo, datos, coords, saltos)
+                    if tipo != "pos":
+                        self._guardar_sidecar_anom(ruta, radio=nombre)
+                    hechos.append(os.path.basename(ruta))
+                except Exception as exc:
+                    logger.error("Error al exportar %s: %s", nombre, exc)
+                    fallidos.append((nombre, str(exc)))
+        finally:
+            QApplication.restoreOverrideCursor()
+
+        texto = f"Se exportaron {len(hechos)} radios a:\n{carpeta}"
+        if dejados:
+            texto += (f"\n\nSe dejaron sin tocar {dejados} archivos que ya "
+                      "existían.")
+        if hechos:
+            texto += "\n\n" + "\n".join(f"  • {h}" for h in hechos[:15])
+            if len(hechos) > 15:
+                texto += f"\n  … y {len(hechos) - 15} más"
+        if fallidos:
+            texto += "\n\nNo se pudieron exportar:\n" + "\n".join(
+                f"  • {n}: {e}" for n, e in fallidos)
+        # En Tucson el código de la serie tiene 8 caracteres: si dos radios
+        # comparten los primeros 8, en una colección se confundirían.
+        if tipo == "rwl":
+            cortos: dict[str, list[str]] = {}
+            for n in rutas:
+                cortos.setdefault(n[:TUCSON_MAX_CHARS_ID], []).append(n)
+            repetidos = [v for v in cortos.values() if len(v) > 1]
+            if repetidos:
+                texto += ("\n\nOjo: en Tucson el código de la serie se corta "
+                          f"a {TUCSON_MAX_CHARS_ID} caracteres, y estos radios "
+                          "quedan con el mismo código dentro del archivo:\n"
+                          + "\n".join("  • " + ", ".join(v) for v in repetidos))
+        if fallidos:
+            QMessageBox.warning(self, "Exportar todo", texto)
+        else:
+            QMessageBox.information(self, "Exportar todo", texto)
 
     # -------------------------------------------------------------------------
     # Sidecar de anomalías  (.rwl.anom.json)
@@ -8872,24 +9037,37 @@ class PestanaImagen(QWidget):
         nombre = os.path.basename(ruta)
         return os.path.join(directorio, f".{nombre}.anom.json")
 
-    def _guardar_sidecar_anom(self, ruta_rwl: str | None = None):
-        """Escribe el .anom.json con anomalías + metadata del radio activo."""
+    def _guardar_sidecar_anom(self, ruta_rwl: str | None = None,
+                              radio: str | None = None):
+        """Escribe el .anom.json con anomalías + metadata del radio activo.
+
+        Con `radio` (un radio terminado, al «Exportar todo»), el archivo
+        lleva el código de ese radio y solo las anomalías de sus años; la
+        estimación de médula, que es del radio en progreso, no va.
+        """
         ruta_s = self._ruta_sidecar(ruta_rwl)
         if not ruta_s:
             return  # No hay ruta — silencioso (serie aún no exportada)
         try:
+            anomalias = dict(self.vista.anomalias)
+            codigo = self.input_codigo.text().strip()
+            if radio is not None:
+                codigo = radio
+                anios = {d["anio"] for d in
+                         self.caminos_guardados[radio].get("datos_medidos", [])}
+                anomalias = {a: t for a, t in anomalias.items() if a in anios}
             datos = {
-                "code":    self.input_codigo.text().strip(),
+                "code":    codigo,
                 "medula":  self.check_tiene_medula.isChecked(),
                 "corteza": self.check_tiene_corteza.isChecked(),
                 "anomalias": {
                     str(anio): tipo
-                    for anio, tipo in self.vista.anomalias.items()
+                    for anio, tipo in anomalias.items()
                 },
             }
             # Agregar datos de estimación de médula si existen
             pith_est = getattr(self, "_pith_estimacion", None)
-            if pith_est:
+            if pith_est and radio is None:
                 datos.update(pith_est)
             _js.guardar_json(ruta_s, datos)
         except Exception as e:
