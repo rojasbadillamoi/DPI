@@ -10,6 +10,11 @@ Pipeline:
   5. El usuario corrige con las herramientas existentes
 
 Perfiles de especie se guardan en species_profiles.json junto al ejecutable.
+
+Desde la 2.8.0 un perfil puede traer además lo que la especie aprendió de
+radios ya medidos («entrenado», ver modulo_entrenamiento): el filtro que
+mejor muestra sus límites y la firma de un límite. Si lo trae y está en
+uso, la autodetección busca esa firma en vez de los valles.
 """
 
 import os
@@ -83,6 +88,14 @@ PERFIL_DEFECTO = {
 # =============================================================================
 # GESTIÓN DE PERFILES DE ESPECIE
 # =============================================================================
+
+def modelo_activo(perfil: dict) -> dict | None:
+    """Lo aprendido por la especie, si lo tiene y está en uso."""
+    modelo = (perfil or {}).get("entrenado")
+    if modelo and (perfil or {}).get("usar_entrenado", True):
+        return modelo
+    return None
+
 
 def _leer(ruta: str) -> dict:
     try:
@@ -282,6 +295,13 @@ class DialogoEspecie(QDialog):
 
         layout = QVBoxLayout(self)
 
+        if perfil.get("entrenado"):
+            nota = QLabel("Búsqueda de valles: se usa solo si se desmarca "
+                          "«Usar lo aprendido» (abajo).")
+            nota.setWordWrap(True)
+            nota.setStyleSheet("color: #888;")
+            layout.addWidget(nota)
+
         form = QFormLayout()
 
         # Canal
@@ -361,7 +381,46 @@ class DialogoEspecie(QDialog):
         )
         form.addRow("Banda de muestreo (px):", self.spin_banda)
 
+        # Lo aprendido con 🎓 Entrenar. Estos parámetros son los de la
+        # búsqueda de valles, que se usa cuando la especie no aprendió nada
+        # o cuando se desmarca «Usar lo aprendido».
+        self._olvidar = False
+        self.chk_entrenado = None
+        modelo = perfil.get("entrenado")
+        grp = QGroupBox("Lo aprendido de radios ya medidos (🎓 Entrenar)")
+        lg = QVBoxLayout(grp)
+        if modelo:
+            from modulo_entrenamiento import nombre_filtro
+            em = modelo.get("error_mm")
+            txt = (f"Aprendió ({modelo.get('fecha', '?')}) con "
+                   f"{modelo.get('n_limites', 0)} límites de "
+                   f"{modelo.get('n_radios', 0)} radios. Filtro: "
+                   f"<b>{nombre_filtro(modelo.get('canal', '?'))}</b>, franja de "
+                   f"{2 * int(modelo.get('banda_px', 5)) + 1} px. En la prueba "
+                   f"encontró {100 * modelo.get('encontrados', 0):.0f} % de los "
+                   f"límites y {100 * modelo.get('falsos', 0):.0f} % de lo que marcó "
+                   f"sobraba" + (f"; error medio {1000 * em:.0f} µm." if em else "."))
+            lbl = QLabel(txt)
+            lbl.setWordWrap(True)
+            lg.addWidget(lbl)
+            self.chk_entrenado = QCheckBox("Usar lo aprendido en la autodetección")
+            self.chk_entrenado.setChecked(perfil.get("usar_entrenado", True))
+            self.chk_entrenado.setToolTip(
+                "Desmarcado, la autodetección vuelve a buscar valles con los\n"
+                "parámetros de arriba, sin borrar lo aprendido.")
+            lg.addWidget(self.chk_entrenado)
+            btn = QPushButton("Olvidar lo aprendido")
+            btn.setToolTip("Borra lo aprendido de este perfil al aceptar.")
+            btn.clicked.connect(self._marcar_olvido)
+            self._btn_olvidar = btn
+            lg.addWidget(btn)
+        else:
+            lbl = QLabel("Todavía no aprendió nada. Con 🎓 Entrenar aprende de "
+                         "radios ya medidos qué filtro y qué forma tienen sus límites.")
+            lbl.setWordWrap(True)
+            lg.addWidget(lbl)
         layout.addLayout(form)
+        layout.addWidget(grp)
 
         botones = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -370,11 +429,23 @@ class DialogoEspecie(QDialog):
         botones.rejected.connect(self.reject)
         layout.addWidget(botones)
 
+    def _marcar_olvido(self):
+        self._olvidar = True
+        self._btn_olvidar.setText("Se olvidará al aceptar")
+        self._btn_olvidar.setEnabled(False)
+        if self.chk_entrenado is not None:
+            self.chk_entrenado.setChecked(False)
+            self.chk_entrenado.setEnabled(False)
+
     def obtener_perfil(self) -> dict:
         suav = self.spin_suavizado.value()
         if suav % 2 == 0:
             suav += 1
-        return {
+        # Se parte del perfil original: antes se devolvía uno nuevo solo con
+        # estos campos, y cualquier otra cosa guardada en el perfil (como lo
+        # aprendido) se perdía al pulsar Aceptar.
+        perfil = dict(self._perfil)
+        perfil.update({
             "canal":          self.combo_canal.currentText(),
             "invertir":       self.chk_invertir.isChecked(),
             "suavizado":      suav,
@@ -382,7 +453,13 @@ class DialogoEspecie(QDialog):
             "anchura_min_px": self.spin_amin.value(),
             "anchura_max_px": self.spin_amax.value(),
             "banda_px":       self.spin_banda.value(),
-        }
+        })
+        if self._olvidar:
+            perfil.pop("entrenado", None)
+            perfil.pop("usar_entrenado", None)
+        elif self.chk_entrenado is not None:
+            perfil["usar_entrenado"] = self.chk_entrenado.isChecked()
+        return perfil
 
 
 # =============================================================================
@@ -515,3 +592,143 @@ class DialogoPreviewDeteccion(QDialog):
 
     def obtener_banda_final(self) -> int:
         return self.spin_banda.value()
+
+
+# =============================================================================
+# VISTA PREVIA CON LO APRENDIDO
+# =============================================================================
+
+class DialogoPreviewEntrenado(QDialog):
+    """Vista previa de la autodetección cuando la especie aprendió de radios
+    medidos.
+
+    Arriba, el filtro aprendido a lo largo de la línea; abajo, cuánto se
+    parece la madera a la firma de un límite en cada punto. Hay un límite
+    propuesto en cada máximo de parecido sobre el umbral. El umbral viene
+    aprendido; moverlo solo cambia esta vez.
+
+    El sentido importa: la firma de muchas especies no es simétrica, y leída
+    al revés pone cada límite unos píxeles corrido. Se deduce de Dir y de los
+    clics, y «⇄ Invertir sentido» lo corrige si quedó mal.
+    """
+
+    def __init__(self, calcular, med_a_cor: bool, pixeles_por_mm: float,
+                 especie: str, modelo: dict, parent=None):
+        super().__init__(parent)
+        from modulo_entrenamiento import nombre_filtro
+        self.setWindowTitle(f"Vista previa — lo aprendido de «{especie}»")
+        self.setMinimumSize(760, 560)
+        self._calcular = calcular
+        self._med_a_cor = bool(med_a_cor)
+        self._ppm = pixeles_por_mm if pixeles_por_mm and pixeles_por_mm > 0 else 1.0
+        self._modelo = modelo
+        self._res = None
+        self._filtro = nombre_filtro(modelo.get("canal", "gris"))
+
+        lay = QVBoxLayout(self)
+        info = QLabel(
+            f"Filtro <b>{self._filtro}</b> · aprendido con "
+            f"{modelo.get('n_limites', 0)} límites ({modelo.get('fecha', '')}). "
+            "Hay un límite en cada máximo de parecido que pasa el umbral.")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+
+        self._plot_perfil = pg.PlotWidget(title=f"{self._filtro} a lo largo de la línea")
+        _gr.aplicar_a_pyqtgraph(self._plot_perfil)
+        self._plot_perfil.showGrid(x=True, y=True, alpha=0.3)
+        self._plot_perfil.setLabel("left", "Valor")
+        lay.addWidget(self._plot_perfil, 1)
+
+        self._plot_par = pg.PlotWidget(title="Parecido con la firma de un límite")
+        _gr.aplicar_a_pyqtgraph(self._plot_par)
+        self._plot_par.showGrid(x=True, y=True, alpha=0.3)
+        self._plot_par.setLabel("bottom", "Distancia desde el primer clic (mm)")
+        self._plot_par.setLabel("left", "Parecido")
+        self._plot_par.setYRange(-0.2, 1.0)
+        self._plot_par.setXLink(self._plot_perfil)
+        lay.addWidget(self._plot_par, 1)
+
+        grp = QGroupBox("Ajuste")
+        form = QFormLayout(grp)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, 95)
+        self.slider.setValue(int(round(100 * float(modelo.get("umbral", 0.5)))))
+        self.lbl_umbral = QLabel("")
+        self.slider.valueChanged.connect(self._redibujar)
+        fila = QWidget()
+        hl = QHBoxLayout(fila)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self.slider)
+        hl.addWidget(self.lbl_umbral)
+        form.addRow("Umbral de parecido:", fila)
+        fila2 = QWidget()
+        hl2 = QHBoxLayout(fila2)
+        hl2.setContentsMargins(0, 0, 0, 0)
+        self.lbl_sentido = QLabel("")
+        btn = QPushButton("⇄ Invertir sentido")
+        btn.setToolTip(
+            "Si los límites propuestos quedan todos corridos hacia el mismo\n"
+            "lado, el sentido está al revés: la firma se leyó de la corteza\n"
+            "a la médula o viceversa.")
+        btn.clicked.connect(self._invertir)
+        hl2.addWidget(self.lbl_sentido, 1)
+        hl2.addWidget(btn)
+        form.addRow("Sentido:", fila2)
+        self.lbl_count = QLabel("")
+        self.lbl_count.setStyleSheet("font-weight: bold; font-size: 13px;")
+        form.addRow(self.lbl_count)
+        lay.addWidget(grp)
+
+        botones = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        lay.addWidget(botones)
+        self._recalcular()
+
+    def _recalcular(self):
+        self._res = self._calcular(self._med_a_cor)
+        self.lbl_sentido.setText(
+            "del primer clic al segundo: médula → corteza" if self._med_a_cor
+            else "del primer clic al segundo: corteza → médula")
+        self._redibujar()
+
+    def _invertir(self):
+        self._med_a_cor = not self._med_a_cor
+        self._recalcular()
+
+    def umbral(self) -> float:
+        return self.slider.value() / 100.0
+
+    def obtener_posiciones(self) -> np.ndarray:
+        if self._res is None or len(self._res["picos"]) == 0:
+            return np.array([])
+        return self._res["picos"][self._res["alturas"] >= self.umbral()]
+
+    def sentido(self) -> bool:
+        return self._med_a_cor
+
+    def _redibujar(self, *_):
+        u = self.umbral()
+        self.lbl_umbral.setText(f"{u:.2f}".replace(".", ","))
+        r = self._res
+        self._plot_perfil.clear()
+        self._plot_par.clear()
+        if r is None or len(r["distancias"]) == 0:
+            self.lbl_count.setText("No se pudo leer la línea.")
+            return
+        x = r["distancias"] / self._ppm
+        self._plot_perfil.plot(x, r["perfil"], pen=pg.mkPen("#3388FF", width=1.5))
+        # Sin dato en los bordes (la firma no cabe): se deja el hueco en vez
+        # de dibujar una raya vertical hasta cero.
+        self._plot_par.plot(x, r["puntaje"], pen=pg.mkPen("#2ecc71", width=1.5),
+                            connect="finite")
+        self._plot_par.addItem(pg.InfiniteLine(
+            pos=u, angle=0, pen=pg.mkPen("#FF8C00", width=1.2, style=Qt.PenStyle.DashLine)))
+        pos = self.obtener_posiciones()
+        for p in pos:
+            for plot in (self._plot_perfil, self._plot_par):
+                plot.addItem(pg.InfiniteLine(
+                    pos=p / self._ppm, angle=90,
+                    pen=pg.mkPen("#FF4444", width=1.2, style=Qt.PenStyle.DashLine)))
+        self.lbl_count.setText(f"Anillos detectados: {len(pos)}")

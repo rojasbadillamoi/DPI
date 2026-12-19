@@ -1,12 +1,135 @@
 # DPI — Registro de cambios
 
-**Dendro Pixel Interface 2.7.0 · Suite MoiCedrus**
-Desde la versión 2.0.0 hasta la 2.7.0
+**Dendro Pixel Interface 2.8.0 · Suite MoiCedrus**
+Desde la versión 2.0.0 hasta la 2.8.0
 
 Cada cambio dice qué se hizo y, cuando corresponde, con qué evidencia se
 decidió. Los que corrigen un error real de DPI van marcados con **[error]**;
 los que acercan el programa a COFECHA, con **[fidelidad]**; los que agregan
 capacidad, con **[nuevo]**.
+
+---
+
+# 0. Versión 2.8.0 — la autodetección aprende de radios ya medidos
+
+Un cambio pedido desde el uso: que la autodetección se pueda entrenar con
+imágenes ya medidas, para que cada especie tenga el filtro y la forma de
+límite que le sirven. Lo demás (medición, series, correlaciones, informes,
+cronologías) sale igual que en la 2.7.0. Una especie sin entrenar se
+autodetecta igual que antes.
+
+## 0.0 🎓 Entrenar la autodetección **[nuevo]**
+
+La autodetección de siempre pone un límite en cada valle oscuro de un canal
+fijo (gris, rojo, verde o azul). En coníferas de límite marcado anda; en
+otras se pierde la mitad de los anillos o inventa más de los que hay, por dos
+razones medidas en las pruebas de abajo: el límite que uno marca no está en
+el punto más oscuro sino en el salto de la madera tardía a la temprana, y el
+canal que mejor lo muestra cambia con la especie (en sándalo y en las dos
+series RCI, el b\* de CIELAB, que la autodetección no podía usar).
+
+`🎓 Entrenar`, junto al combo de especie, abre una ventana con los radios de
+la imagen abierta; se pueden sumar otras imágenes medidas en DPI. Sobre la
+imagen se ve la **franja** que se va a leer (verde en los radios elegidos,
+gris en los otros) y una raya blanca en cada límite marcado. Los saltos y las
+grietas no se leen, y los límites EW/LW no cuentan como límites de anillo.
+El ancho de la franja se ajusta (1–201 px, en px y en mm).
+
+`▶ Comenzar` lee la franja en nueve filtros: gris, rojo, verde, azul, L\*, a\*
+y b\* (CIELAB), saturación y brillo máximo (HSV). En cada uno:
+
+1. Promedia el filtro a lo ancho de la franja, cada 1 px a lo largo del radio
+   (interpolación bilineal), y lleva todo a la escala de la imagen más fina.
+2. Toma una ventana alrededor de cada límite marcado, la normaliza (media 0,
+   desviación 1) y las promedia: la **firma** del límite en ese filtro. Prueba
+   ocho anchos de firma, de 0,03 a 0,7 mm a cada lado.
+3. Busca la firma a lo largo del radio con la correlación de Pearson, rebajada
+   donde la madera casi no cambia (desviación local bajo la mitad o bajo la
+   típica de un límite; se prueban las dos), y pone un límite en cada máximo
+   sobre el umbral, separados al menos medio anillo de los más angostos.
+4. Cuenta los límites marcados que encuentra y los que inventa. Encontrado
+   es a menos de 0,05 mm (al menos 3 px) y de 45 % del anillo más angosto de
+   los dos vecinos, para no acertar con el límite de al lado.
+
+La prueba es honesta: cada imagen se busca con la firma aprendida sin ella, y
+con el ancho de firma, la rebaja y el umbral que mejor anduvieron en las
+otras. Con una sola imagen se deja fuera un radio a la vez; con un solo radio,
+un trozo. Elegir esos tres mirando también la imagen que se prueba daba entre
+0,01 y 0,11 más de lo que después se conseguía en una imagen nueva.
+
+El resultado es una tabla de los filtros, del mejor al peor (acierto F1,
+encontrados, inventados y error medio), el gráfico de la firma con la banda
+del 10 al 90 % de las ventanas, y sobre la imagen lo que habría marcado:
+● encontrado, ○ no encontrado, ✕ inventado. `💾 Guardar` deja en el perfil de
+la especie (`species_profiles.json`, clave `"entrenado"`) el filtro, la
+firma en mm, el contraste típico, el umbral, la separación mínima, el ancho
+de la franja y el resultado de la prueba. Si se elige otro renglón, se
+guarda ese filtro.
+
+Desde ahí, `🔍 Auto-detectar` con esa especie lee la franja aprendida con el
+filtro aprendido y busca la firma, llevada a los px por mm de la imagen. La
+vista previa muestra el filtro a lo largo de la línea y el parecido con la
+firma, con el umbral aprendido en un deslizador (moverlo solo cambia esa
+vez). En `⚙` se ve lo aprendido y se puede dejar de usar (vuelve la búsqueda
+de valles) u olvidar.
+
+**El sentido importa.** La firma de muchas especies no es simétrica. Leída
+al revés, la firma de lenga, araucaria, PNAC y sándalo acertó cerca de 0;
+deducir el sentido desde la imagen acertó entre 34 y 90 % de las veces según
+la especie. Por eso sale de la geometría: sin anillo de partida, el primer
+clic es el extremo que pide **Dir**; desde un anillo ya marcado, el sentido
+depende de si el segundo clic sigue el orden del radio o va al revés. Si quedó
+mal, la vista previa tiene `⇄ Invertir sentido`. Probado en los diez casos
+(Dir en los dos sentidos, sin ancla, con ancla al medio, al principio y al
+final, siguiendo y retrocediendo).
+
+**Pruebas.** Siete conjuntos medidos en DPI, 22 imágenes y 6528 límites:
+rodelas de Bardas Blancas, lenga de Conguillío, araucaria de Pehuenco,
+sándalo, PNAC y dos series RCI (LPA y QLP). Acierto F1 en imágenes no usadas
+para entrenar, a lo largo de los radios, contra la búsqueda de valles con el
+perfil por defecto:
+
+| Conjunto | Imágenes | Límites | Valles | Franja 21 px | Franja 41 px | Mejor | Filtro |
+|---|---|---|---|---|---|---|---|
+| Bardas Blancas | 3 | 2640 | 0,71 | 0,86 | 0,85 | 0,86 (21 px) | rojo |
+| Lenga | 5 | 1560 | 0,16 | 0,55 | 0,61 | 0,61 (41 px) | azul |
+| Araucaria | 2 | 537 | 0,67 | 0,80 | 0,83 | 0,83 (41 px) | verde |
+| PNAC | 2 | 226 | 0,84 | 0,80 | 0,84 | 0,86 (61 px) | L\* |
+| RCI · LPA | 2 | 512 | 0,44 | 0,72 | 0,70 | 0,72 (21 px) | b\* |
+| RCI · QLP | 6 | 857 | 0,29 | 0,46 | 0,50 | 0,52 (61 px) | b\* |
+| Sándalo | 2 | 196 | 0,11 | 0,59 | 0,82 | 0,86 (61 px) | b\* |
+
+Cuando acierta, el límite queda a 13–24 µm del marcado en promedio. Por eso
+la franja parte en 41 px: fue mejor que 21 en cinco conjuntos y un poco peor
+(0,01 y 0,02) en los otros dos. En PNAC, donde los valles ya andaban, no gana; en lenga y QLP
+mejora mucho, pero todavía hay que revisar cada anillo.
+
+Lo aprendido sirve en muestras parecidas a las del entrenamiento. En lenga,
+lo aprendido de cuatro tarugos acertó 0,65 entre ellos y casi nada (0,01) en
+una quinta imagen de 14 cm de ancho; aprendiendo con las cinco, 0,59 en cada
+una. El manual recomienda una especie por tipo de muestra si son muy
+distintas.
+
+En la ventana completa, sin pantalla y con perfiles aislados: entrenar
+sándalo con una imagen (116 límites, b\*, 0,86), autodetectar en la otra con
+dos clics (4 de 4 límites, 2 inventados; al revés, 0 de 4; con valles, 0 de 4
+y 11 inventados), y el ⚙ de una especie entrenada. Entrenar tarda de 1 a 4 s
+con dos a seis imágenes, más la lectura de las imágenes; se puede cancelar.
+
+Elegidas y descartadas en las pruebas: combinar dos filtros ganó menos de
+0,01; combinar una firma corta y una larga, a lo más 0,02 y en tres de cinco
+conjuntos; medir el contraste respecto del de cada imagen quedó igual en dos
+conjuntos y bajó el acierto en tres, hasta 0,1.
+
+## 0.1 El ⚙ de una especie borraba lo que no conocía **[error]**
+
+`Aceptar` en `⚙` devolvía un perfil nuevo armado solo con sus siete campos, y
+cualquier otra cosa guardada en el perfil se perdía. Hasta ahora no había
+otra cosa; con lo aprendido, sí. Ahora parte del perfil original. Del mismo
+modo, cada pestaña guardaba su copia entera de los perfiles, y una pestaña
+abierta antes de entrenar en otra habría pisado lo aprendido: ahora relee los
+perfiles del disco al guardar, al abrir `⚙` y al activar la autodetección, y
+cambia solo la especie que se editó.
 
 ---
 

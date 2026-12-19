@@ -47,7 +47,8 @@ from modulo_codatacion import leer_archivo_tucson, leer_wid
 from modulo_autodeteccion import (
     cargar_perfiles, guardar_perfiles,
     extraer_perfil, detectar_limites, posiciones_a_coordenadas,
-    DialogoEspecie, DialogoPreviewDeteccion,
+    DialogoEspecie, DialogoPreviewDeteccion, DialogoPreviewEntrenado,
+    modelo_activo,
 )
 from modulo_intensidad import (
     extraer_intensidad_por_anillo,
@@ -4047,9 +4048,37 @@ class VistaInteractiva(QGraphicsView):
         perfil de la especie activa, como la usa extraer_perfil."""
         try:
             p = self._pestana._perfiles_especie.get(self._pestana._especie_activa, {})
+            modelo = modelo_activo(p)
+            if modelo:
+                return int(modelo.get("banda_px", 5))
             return int(p.get("banda_px", 5))
         except Exception:
             return 5
+
+    def _sentido_autodetect(self, p1, p2, idx_ancla) -> bool:
+        """True si del primer clic al segundo se va de la médula a la corteza.
+
+        Sin ancla, el primer clic es el extremo que pide la guía: el de la
+        médula si Dir dice médula→corteza. Con ancla, depende de hacia dónde
+        va el segundo clic respecto del radio: los puntos están en el orden
+        en que se midieron, y Dir dice si ese orden va de la médula a la
+        corteza o al revés. Con lo aprendido el sentido importa (la firma de
+        un límite no es simétrica), y adivinarlo desde la imagen falla.
+        """
+        try:
+            lista_med_a_cor = self._pestana.combo_dir.currentIndex() == 0
+        except Exception:
+            lista_med_a_cor = True
+        coords = self.coordenadas_anillos
+        n = len(coords)
+        if idx_ancla is None or n < 2:
+            return lista_med_a_cor
+        a = coords[max(idx_ancla - 1, 0)]
+        b = coords[min(idx_ancla + 1, n - 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        vx, vy = p2[0] - p1[0], p2[1] - p1[1]
+        adelante = (vx * dx + vy * dy) >= 0
+        return adelante == lista_med_a_cor
 
     def _preview_autodetect(self, x: float, y: float):
         """Línea del primer punto al mouse y, alrededor, la franja que se
@@ -4125,15 +4154,30 @@ class VistaInteractiva(QGraphicsView):
                 ppm = self.pixeles_por_mm or 0
                 txt_largo = (f" · {largo_px / ppm:.1f} mm".replace(".", ",")
                              if ppm > 0 else "")
+            modelo = modelo_activo(perfil)
+            if modelo:
+                from modulo_entrenamiento import nombre_filtro
+                explicacion = (
+                    f"DPI lee la {verde}franja verde</span> ({banda} px) con el "
+                    f"filtro <b>{nombre_filtro(modelo.get('canal', 'gris'))}</b> y "
+                    f"busca la forma de límite que aprendió de tus mediciones "
+                    f"({modelo.get('n_limites', 0)} límites): pone uno donde la "
+                    f"madera se le parece. Importa el sentido: del primer clic "
+                    f"al segundo se va de la {inicio} a la {fin}. Antes de "
+                    f"colocar los anillos muestra el parecido para ajustar el umbral.")
+            else:
+                explicacion = (
+                    f"DPI lee la {verde}franja verde</span>: promedia el canal "
+                    f"<b>{canal}</b> a lo ancho ({banda} px) y pone un límite en "
+                    f"cada banda {'clara' if perfil.get('invertir') else 'oscura'} "
+                    f"que se destaca del resto. Antes de colocar los anillos "
+                    f"muestra el perfil para ajustar la sensibilidad.")
             cuerpo = (
                 f"<b>{verde}🔍 Auto-detección</span></b> · paso 2 de 2{txt_largo}<br>"
                 f"Clic en el extremo de la <b>{fin}</b>.<br><br>"
-                f"DPI lee la {verde}franja verde</span>: promedia el canal "
-                f"<b>{canal}</b> a lo ancho ({banda} px) y pone un límite en "
-                f"cada banda {'clara' if perfil.get('invertir') else 'oscura'} "
-                f"que se destaca del resto. Antes de colocar los anillos "
-                f"muestra el perfil para ajustar la sensibilidad.<br>"
-                f"<span style='color:#aaa'>Perfil: {especie}</span>")
+                f"{explicacion}<br>"
+                f"<span style='color:#aaa'>Perfil: {especie}"
+                f"{' · aprendido' if modelo else ''}</span>")
         self._hud_auto.setText(
             cuerpo + "<br><span style='color:#aaa'>Esc: cancelar</span>")
         self._hud_auto.adjustSize()
@@ -4923,6 +4967,15 @@ class PestanaImagen(QWidget):
         self.btn_nueva_especie.clicked.connect(self._nueva_especie)
         self.btn_nueva_especie.hide()
 
+        self.btn_entrenar_especie = QPushButton("🎓 Entrenar")
+        self.btn_entrenar_especie.setToolTip(
+            "Enseñarle a la autodetección cómo se ven los límites de esta\n"
+            "especie, con radios ya medidos: lee la franja de cada radio en\n"
+            "varios filtros, aprende la forma de un límite y elige el filtro\n"
+            "que mejor los encuentra.")
+        self.btn_entrenar_especie.clicked.connect(self._entrenar_especie)
+        self.btn_entrenar_especie.hide()
+
         self.btn_autodetect = QPushButton("🔍 Auto-detectar")
         self.btn_autodetect.setCheckable(True)
         self.btn_autodetect.setStyleSheet(
@@ -5679,6 +5732,15 @@ class PestanaImagen(QWidget):
         el que se pierde.
         """
         from modulo_autodeteccion import guardar_perfiles, RUTA_PERFILES
+        # Se parte de lo que hay en disco y se cambia solo la especie activa.
+        # Cada pestaña tiene su copia de los perfiles: si se guardara la
+        # copia entera, una pestaña abierta antes de entrenar en otra pisaría
+        # lo aprendido con su versión vieja.
+        nombre = self._especie_activa
+        perfiles = cargar_perfiles()
+        if nombre in self._perfiles_especie:
+            perfiles[nombre] = self._perfiles_especie[nombre]
+        self._perfiles_especie = perfiles
         try:
             guardar_perfiles(self._perfiles_especie)
         except Exception as exc:
@@ -5692,8 +5754,17 @@ class PestanaImagen(QWidget):
         if nombre in self._perfiles_especie:
             self._especie_activa = nombre
 
+    def _recargar_perfiles_especie(self):
+        """Vuelve a leer los perfiles del disco: otra pestaña pudo cambiarlos
+        (por ejemplo, entrenando una especie)."""
+        self._perfiles_especie = cargar_perfiles()
+        if self._especie_activa not in self._perfiles_especie:
+            self._especie_activa = next(iter(self._perfiles_especie))
+        self._refrescar_combo_especie()
+
     def _configurar_especie(self):
         """Abre el diálogo de configuración para la especie activa."""
+        self._recargar_perfiles_especie()
         perfil = self._perfiles_especie.get(self._especie_activa, {})
         dlg = DialogoEspecie(self._especie_activa, perfil, self)
         if dlg.exec():
@@ -5712,15 +5783,67 @@ class PestanaImagen(QWidget):
                                 f'Ya existe un perfil para "{nombre}".')
             return
         self._perfiles_especie[nombre] = PERFIL_DEFECTO.copy()
-        guardar_perfiles(self._perfiles_especie)
         self._especie_activa = nombre
+        self._guardar_perfiles_especie()
         self._refrescar_combo_especie()
         # Abrir configuración inmediatamente
         self._configurar_especie()
 
+    def _entrenar_especie(self):
+        """Abre la ventana para que la especie aprenda de radios ya medidos."""
+        from dialogo_entrenar import DialogoEntrenar
+        from modulo_autodeteccion import PERFIL_DEFECTO
+        if not getattr(self, "ruta_imagen_actual", None):
+            return
+        self._recargar_perfiles_especie()
+        radios = []
+        for nombre, c in self.caminos_guardados.items():
+            radios.append(dict(nombre=nombre, coords=list(c.get("coords", [])),
+                               es_salto=list(c.get("es_salto", [])),
+                               dir_idx=int(c.get("dir_idx", 0) or 0)))
+        if len(self.vista.coordenadas_anillos) >= 3:
+            radios.append(dict(nombre="(radio en curso)",
+                               coords=[tuple(p) for p in self.vista.coordenadas_anillos],
+                               es_salto=list(self.vista.es_salto),
+                               dir_idx=self.combo_dir.currentIndex()))
+        img = getattr(self, "_img_bgr_original", None)
+        if img is None:
+            img = _leer_imagen(self.ruta_imagen_actual)
+        item = getattr(self, "item_imagen", None)
+        actual = dict(ruta=self.ruta_imagen_actual, img=img, radios=radios,
+                      ppm=float(self.vista.pixeles_por_mm or 0),
+                      pixmap=item.pixmap() if item is not None else None,
+                      es_actual=True)
+        perfil = self._perfiles_especie.get(self._especie_activa, {})
+        previo = perfil.get("entrenado") or {}
+        # Franja inicial de 41 px: en las pruebas (siete conjuntos), 41 px
+        # acertó más que 21 en cinco y un poco menos en los otros dos.
+        banda = int(previo.get("banda_px", max(20, int(perfil.get("banda_px", 5)))))
+        dlg = DialogoEntrenar(list(self._perfiles_especie.keys()), self._especie_activa,
+                              actual, banda=banda, perfiles=self._perfiles_especie,
+                              parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.modelo:
+            return
+        nombre = dlg.especie
+        self._recargar_perfiles_especie()
+        nuevo = dict(self._perfiles_especie.get(nombre) or PERFIL_DEFECTO.copy())
+        nuevo["entrenado"] = dlg.modelo
+        nuevo["usar_entrenado"] = True
+        self._perfiles_especie[nombre] = nuevo
+        self._especie_activa = nombre
+        self._guardar_perfiles_especie()
+        self._refrescar_combo_especie()
+        from modulo_entrenamiento import nombre_filtro
+        f1 = f"{dlg.modelo['f1']:.2f}".replace(".", ",")
+        self.label_estado.setText(
+            f"🎓 «{nombre}» aprendió de {dlg.modelo['n_limites']} límites: filtro "
+            f"{nombre_filtro(dlg.modelo['canal'])}, acierto (F1) {f1}. "
+            f"🔍 Auto-detectar ya lo usa.")
+
     def _toggle_autodetect(self):
         """Activa/desactiva el modo auto-detección desde el botón."""
         if self.btn_autodetect.isChecked():
+            self._recargar_perfiles_especie()
             # Cargar imagen BGR si aún no está cacheada
             img_bgr = _leer_imagen(self.ruta_imagen_actual)
             if img_bgr is None:
@@ -5756,6 +5879,11 @@ class PestanaImagen(QWidget):
         """
         perfil = self._perfiles_especie.get(self._especie_activa, {})
         ppm    = self.vista.pixeles_por_mm
+
+        modelo = modelo_activo(perfil)
+        if modelo:
+            self._autodeteccion_entrenada(p1, p2, imagen_bgr, idx_ancla, modelo)
+            return
 
         dist, intens = extraer_perfil(
             imagen_bgr, p1, p2,
@@ -5793,6 +5921,39 @@ class PestanaImagen(QWidget):
                                     "verificar el canal y la polaridad de la especie.")
             return
 
+        self._colocar_detectados(posiciones_px, p1, p2, idx_ancla)
+
+    def _autodeteccion_entrenada(self, p1, p2, imagen_bgr, idx_ancla, modelo):
+        """Autodetección con lo que la especie aprendió de radios medidos."""
+        from modulo_entrenamiento import detectar_en_linea, nombre_filtro
+        ppm = self.vista.pixeles_por_mm
+        med_a_cor = self.vista._sentido_autodetect(p1, p2, idx_ancla)
+
+        def calcular(sentido):
+            return detectar_en_linea(imagen_bgr, p1, p2, modelo, ppm, med_a_cor=sentido)
+
+        dlg = DialogoPreviewEntrenado(calcular, med_a_cor, ppm,
+                                      self._especie_activa, modelo, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        posiciones_px = np.asarray(dlg.obtener_posiciones(), float)
+        if idx_ancla is not None and len(posiciones_px):
+            # El primer clic es un anillo ya marcado: no duplicarlo.
+            dmin = (dlg._res or {}).get("dist_min_px", 3.0)
+            posiciones_px = posiciones_px[posiciones_px > max(3.0, 0.5 * dmin)]
+        if len(posiciones_px) == 0:
+            QMessageBox.information(
+                self, "Sin detecciones",
+                "No se detectaron límites de anillo con lo aprendido.\n"
+                "Prueba a bajar el umbral de parecido, a invertir el sentido,\n"
+                "o revisa que la especie elegida sea la de esta muestra.")
+            return
+        self._colocar_detectados(
+            posiciones_px, p1, p2, idx_ancla,
+            detalle=f" con lo aprendido ({nombre_filtro(modelo.get('canal', 'gris'))})")
+
+    def _colocar_detectados(self, posiciones_px, p1, p2, idx_ancla, detalle=""):
+        """Pone en la vista los límites detectados entre p1 y p2."""
         coordenadas = posiciones_a_coordenadas(posiciones_px, p1, p2)
 
         # Si hay ancla, verificar si hay puntos en el tramo y preguntar qué hacer
@@ -5823,6 +5984,7 @@ class PestanaImagen(QWidget):
         self.label_estado.setText(
             f"✅ Auto-detección: {n} anillos colocados"
             + (f" desde punto #{idx_ancla}" if idx_ancla is not None else "")
+            + detalle
             + ". Usa las herramientas para corregir."
         )
 

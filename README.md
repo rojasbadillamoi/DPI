@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/UI-PyQt6-green.svg)](https://riverbankcomputing.com/software/pyqt/)
-[![Versión](https://img.shields.io/badge/versión-2.7.0-orange.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versión-2.8.0-orange.svg)](CHANGELOG.md)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22780901.svg)](https://doi.org/10.5281/zenodo.22780901)
 
 > 📖 **¿Vienes a usarlo, no a leer la ficha técnica?** Parte por el
@@ -141,6 +141,18 @@ Los parámetros de detección se guardan por especie en `species_profiles.json`.
 | `banda_px` | Ancho de la banda de promediado perpendicular al radio |
 
 Los perfiles se crean, editan y eliminan desde la interfaz gráfica. La distribución incluye un perfil genérico inicial para coníferas.
+
+**Entrenamiento con radios ya medidos (2.8.0):**
+
+`🎓 Entrenar` enseña a la autodetección cómo se ven los límites de una especie, a partir de radios que el usuario ya midió en DPI (de la imagen abierta y de otras imágenes medidas que se agreguen):
+
+1. Sobre cada radio se dibuja la franja que se va a leer, de ancho ajustable; saltos y grietas quedan fuera y los límites EW/LW no cuentan como límites de anillo.
+2. La franja se lee en nueve filtros: gris, rojo, verde, azul, L\*, a\*, b\* (CIELAB), saturación y brillo máximo (HSV).
+3. En cada filtro se promedian las ventanas normalizadas alrededor de los límites marcados (la *firma* del límite, de 0,03 a 0,7 mm a cada lado). La detección es la correlación de Pearson de la firma con el perfil, rebajada donde la madera casi no cambia, y un límite en cada máximo sobre el umbral.
+4. Cada imagen (o radio, o trozo de radio si hay uno solo) se prueba con la firma, el ancho y el umbral aprendidos sin ella, y se cuenta cuántos límites marcados encuentra (tolerancia 0,05 mm, menos de medio anillo) y cuántos inventa. Los filtros se ordenan por F1.
+5. El filtro elegido, su firma y su umbral se guardan en el perfil de la especie (`"entrenado"`), y `🔍 Auto-detectar` los usa desde entonces, con una vista previa del parecido y un umbral ajustable.
+
+La firma no es simétrica en muchas especies, así que el sentido de lectura (médula → corteza) sale de **Dir** y de los clics, y la vista previa tiene `⇄ Invertir sentido`. En siete conjuntos medidos en DPI (22 imágenes, 6528 límites), el F1 en imágenes no usadas para entrenar fue de 0,52 a 0,86 con la mejor franja, contra 0,11–0,84 de la búsqueda de valles con el perfil por defecto; el detalle por conjunto está en el [CHANGELOG](CHANGELOG.md).
 
 **Detección automática de EW/LW:**
 
@@ -372,7 +384,7 @@ La aplicación detecta el tema claro u oscuro del sistema operativo en el primer
 1. Seleccionar la especie en el combo `🌿` de la barra superior.
 2. Activar `🤖 Auto-detectar`.
 3. Clic 1 en la médula, clic 2 en la corteza.
-4. En el diálogo de previsualización, ajustar la prominencia si es necesario y confirmar.
+4. En el diálogo de previsualización, ajustar la prominencia (o, si la especie está entrenada, el umbral de parecido) y confirmar.
 5. Corregir manualmente con `➕ Insertar`, `🖐 Mover` y `✕ Borrar`.
 
 ### 3. Completar metadatos
@@ -603,6 +615,8 @@ Diccionario JSON ubicado en el directorio del ejecutable. Ejemplo de entrada:
 ├── modulo_transformacion.py    # Transformaciones comunes de correlación
 ├── modulo_unir.py              # Unión y ordenamiento de archivos
 ├── modulo_autodeteccion.py     # Detección automática de límites
+├── modulo_entrenamiento.py     # Aprender filtro y firma de radios medidos
+├── dialogo_entrenar.py         # Ventana 🎓 Entrenar
 ├── modulo_intensidad.py        # Blue/Red/Green Intensity
 ├── modulo_pith.py              # Estimación de médula faltante
 ├── constantes.py               # Configuración global centralizada

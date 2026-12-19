@@ -77,7 +77,7 @@ formas de actualizar:
   que es más nuevo y reemplaza el anterior:
 
   ```bash
-  sudo apt install ./dendro-pixel-interface-dpi_2.7.0_all.deb
+  sudo apt install ./dendro-pixel-interface-dpi_2.8.0_all.deb
   ```
 
 - **Sin terminal**: desinstala DPI desde el Centro de Aplicaciones y vuelve a
@@ -230,6 +230,71 @@ insertar sin borrar.
 Los parámetros se guardan por especie en `species_profiles.json`. Vale la pena
 afinar un perfil por especie la primera vez y reusarlo siempre; el que viene es
 genérico para coníferas.
+
+### Entrenarla con radios ya medidos
+
+La búsqueda de siempre pone un límite en cada valle oscuro de un canal fijo.
+En coníferas de límite marcado anda; en muchas especies se pierde la mitad de
+los anillos o inventa más de los que hay, porque el límite que tú marcas no
+está en el punto más oscuro (está en el salto de la madera tardía a la
+temprana) y porque el canal que mejor lo muestra cambia con la especie.
+`🎓 Entrenar`, al lado del combo de especie, le enseña ambas cosas con radios
+que ya mediste.
+
+1. Abre una imagen ya medida de la especie y pulsa `🎓 Entrenar`.
+2. Elige la **especie que aprende** (o crea una con `＋`) y los radios que se
+   usan. Con `＋ Agregar imágenes medidas…` sumas otras imágenes de la misma
+   especie ya medidas en DPI: entre más, mejor aprende.
+3. Ajusta el **ancho de la franja**. Sobre la imagen, la **franja verde** es lo
+   que DPI va a leer en cada radio y las rayas blancas son tus límites. Los
+   saltos y las grietas (en gris) no se leen, y los límites EW/LW no cuentan
+   como límites de anillo.
+4. `▶ Comenzar`. DPI lee la franja en nueve filtros: gris, rojo, verde, azul,
+   L\* (luminosidad), a\* (verde–rojo), b\* (azul–amarillo), saturación y brillo
+   máximo. En cada uno promedia cómo se ve la madera alrededor de tus límites
+   (la **firma** del límite), la busca en el resto de la franja como lo haría
+   en una imagen nueva, y cuenta cuántos de tus límites encuentra y cuántos
+   inventa.
+5. Revisa el resultado y `💾 Guardar`.
+
+El resultado tiene tres partes. La **tabla** ordena los filtros del mejor al
+peor: *Acierto (F1)* junta lo encontrado y lo inventado (1 es perfecto),
+*Encontrados* es la parte de tus límites que marcó, *Inventados* la parte de
+lo que marcó que no era un límite tuyo, y *Error* la distancia media a tu
+límite cuando acierta. El **gráfico** muestra la firma: cómo cambia el filtro
+alrededor de un límite, de la médula (izquierda) a la corteza (derecha). Y
+sobre la **imagen** queda lo que habría marcado: ● verde lo encontrado, ○ rojo
+lo que se le pasó, ✕ naranjo lo que inventó. Si eliges otro renglón de la
+tabla, se ve y se guarda ese filtro.
+
+El puntaje es honesto: cada imagen se prueba con lo aprendido de las *otras*
+(la firma, el ancho de la firma y el umbral), como si fuera una imagen nueva.
+Con una sola imagen se deja fuera un radio a la vez, y con un solo radio, un
+trozo del radio.
+
+**Entrena con muestras como las que vas a medir**: del mismo tipo (tarugos o
+rodelas), con la misma preparación y digitalizadas igual. En lenga, lo
+aprendido de cuatro tarugos acertó 0,65 entre ellos y no encontró casi
+ningún límite en una quinta imagen de 14 cm de ancho; aprendiendo con las
+cinco, acertó 0,59 en cada una. Si mides de las dos clases, conviene una
+especie para cada una (por ejemplo «Lenga · tarugos» y «Lenga · rodelas»). Prueba también dos o tres
+anchos de franja: la más ancha promedia más madera y ayuda en especies de
+límite tenue, pero en un tarugo torcido se sale de la madera.
+
+Desde ahí, `🔍 Auto-detectar` con esa especie usa lo aprendido. La vista
+previa muestra el filtro a lo largo de la línea y, abajo, cuánto se parece la
+madera a la firma en cada punto; en vez de la prominencia mueves el **umbral
+de parecido**, que viene aprendido (moverlo solo cambia esa vez).
+
+**El sentido importa.** La firma de muchas especies no es simétrica: madera
+tardía oscura que termina de golpe en la temprana clara. Leída al revés, cada
+límite queda unos píxeles corrido. Por eso el primer clic va en el extremo que
+dice **Dir**, y si sigues desde un anillo ya marcado el sentido sale de hacia
+dónde va el segundo clic. Si en la vista previa todos los límites quedan
+corridos hacia el mismo lado, `⇄ Invertir sentido`.
+
+En `⚙` se ve lo aprendido por la especie, se puede dejar de usar (vuelve la
+búsqueda de valles, con sus parámetros) o olvidar.
 
 ---
 
@@ -772,6 +837,8 @@ negativo · rueda del ratón zoom · botón central pan
 | Los anchos salen con un factor raro | DPI de la imagen mal detectado. Calíbralo con la regla |
 | La autodetección encuentra el doble de anillos | Prominencia muy baja, o canal equivocado para esa especie |
 | La autodetección encuentra la mitad | Prominencia muy alta, o la banda de muestreo cruza una grieta |
+| Con lo aprendido, todos los límites quedan corridos hacia el mismo lado | El sentido quedó al revés: `⇄ Invertir sentido`, o revisa **Dir** |
+| Con lo aprendido acierta mucho menos que en el entrenamiento | La especie elegida no es la de la muestra, o la franja cruza grietas o nudos |
 | Todas las correlaciones salen bajas | Casi siempre la maestra, no la serie: revisa que esté bien fechada y que solape de verdad |
 | El pith offset no aparece en el `.rwl` | Es a propósito — va al Excel aparte |
 | Las anomalías no reaparecen al reimportar | El archivo `.anom.json` quedó en otra carpeta: viaja junto al `.rwl` |
@@ -792,7 +859,7 @@ Rydval et al. (2014) si usas intensidad de madera.
 
 ---
 
-*Manual de **DPI 2.7.0**. Las capturas se tomaron en 2.3: entre esa versión y
+*Manual de **DPI 2.8.0**. Las capturas se tomaron en 2.3: entre esa versión y
 esta cambió el orden de las pestañas, no su contenido.
 Software libre bajo GPL v3 · <https://rojasbadillamoi.github.io/DPI/>
 Dudas y errores: moisese.rojasbadilla@gmail.com*

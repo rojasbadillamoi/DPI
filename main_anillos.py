@@ -578,7 +578,9 @@ class VentanaAnillos(QMainWindow):
 
         # Agregar los widgets de la pestaña activa
         for w in (pestana.combo_especie, pestana.btn_cfg_especie,
-                  pestana.btn_nueva_especie, pestana.btn_autodetect):
+                  pestana.btn_nueva_especie,
+                  getattr(pestana, "btn_entrenar_especie", None),
+                  pestana.btn_autodetect):
             if w is None:
                 continue
             self._placeholder_autodetect.addWidget(w)

@@ -1,0 +1,868 @@
+"""
+modulo_entrenamiento.py — Aprender a reconocer los límites de anillo de una
+especie a partir de radios ya medidos.
+
+La autodetección de siempre busca el punto más oscuro de cada banda en un
+canal fijo. Eso falla de dos maneras que se repiten en las imágenes reales:
+
+  · el límite que marca quien mide no está en el punto más oscuro sino en el
+    salto de la madera tardía oscura a la temprana clara, uno o dos píxeles
+    más allá; y en las rodelas de anillos angostos es una línea fina, no un
+    valle ancho;
+  · el canal que mejor separa los anillos cambia con la especie: en lenga y
+    araucaria es el gris o el azul, en otras el b* (azul–amarillo) muestra el
+    límite con el doble de contraste y el azul casi no lo ve.
+
+Acá DPI aprende eso de las mediciones del usuario. Recorre los radios ya
+medidos con una franja del ancho que se elija, lee la franja en varios
+filtros y, para cada filtro, promedia cómo se ve la madera alrededor de cada
+límite marcado: esa es la «firma» del límite en esa especie. Después la
+busca en el resto de la franja, como haría la autodetección en una imagen
+nueva, y cuenta cuántos de los límites marcados encuentra y cuántos inventa.
+Se queda con el filtro (o la pareja de filtros) que mejor los encuentra.
+
+Para que el puntaje no se engañe a sí mismo, la firma que se prueba en una
+imagen se aprende con las OTRAS imágenes (validación cruzada dejando una
+fuera). Con una sola imagen se deja fuera un radio; con un solo radio, un
+trozo del radio.
+
+Este módulo no usa Qt: lo usan el diálogo de entrenamiento y la
+autodetección, y se puede probar solo.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from datetime import date
+
+import cv2
+import numpy as np
+from scipy.signal import find_peaks
+
+# Filtros que se prueban: (clave, nombre para mostrar).
+CANALES = [
+    ("gris", "Gris"),
+    ("rojo", "Rojo"),
+    ("verde", "Verde"),
+    ("azul", "Azul"),
+    ("L", "L* · luminosidad"),
+    ("a", "a* · verde–rojo"),
+    ("b", "b* · azul–amarillo"),
+    ("sat", "Saturación"),
+    ("valor", "Brillo máximo (V)"),
+]
+NOMBRE_CANAL = dict(CANALES)
+NOMBRE_CANAL.update({"red": "Rojo", "green": "Verde", "blue": "Azul"})
+
+
+def nombre_filtro(canales) -> str:
+    """«b* · azul–amarillo» o «Gris + b*» para una combinación."""
+    if isinstance(canales, str):
+        canales = [canales]
+    if len(canales) == 1:
+        return NOMBRE_CANAL.get(canales[0], canales[0])
+    return " + ".join(NOMBRE_CANAL.get(c, c).split(" · ")[0] for c in canales)
+
+
+# =============================================================================
+# Radios medidos → tramos continuos con sus límites
+# =============================================================================
+
+def _es_limite(val) -> bool:
+    """El segmento que llega a este punto cierra un anillo (False) o es un
+    salto (True): el punto es el mismo límite visto en otro lugar."""
+    return val is False or val is True
+
+
+def tramos_de_radio(coords, es_salto, dir_idx: int = 0):
+    """Parte un radio en tramos que siguen la madera sin interrupción.
+
+    Un salto (`True`) lleva a otro lugar de la imagen y una grieta
+    (`"espacio"`) cruza algo que no es madera: el perfil a lo largo de esos
+    segmentos no dice nada de los anillos, así que el radio se corta ahí.
+    Los puntos de inicio de grieta y los límites EW/LW no son límites de
+    anillo y quedan como vértices sin marca.
+
+    Devuelve una lista de (vertices (N, 2), es_limite (N,) bool), orientados
+    de la médula a la corteza.
+    """
+    c = [(float(p[0]), float(p[1])) for p in coords]
+    n = len(c)
+    if n < 2:
+        return []
+    s = list(es_salto)[:n] + [False] * max(0, n - len(es_salto))
+    lim = [False] + [_es_limite(s[i]) for i in range(1, n)]
+    cortes = [i for i in range(1, n) if s[i] is True or s[i] == "espacio"]
+    res, ini = [], 0
+    for k in cortes + [n]:
+        if k - ini >= 2:
+            res.append((np.array(c[ini:k]), np.array(lim[ini:k], dtype=bool)))
+        ini = k
+    if dir_idx == 1:   # medido de la corteza a la médula
+        res = [(v[::-1].copy(), l[::-1].copy()) for v, l in res[::-1]]
+    return res
+
+
+def radios_de_json(ruta_json: str):
+    """Radios de una imagen según su archivo oculto de DPI.
+
+    Devuelve (radios, pixeles_por_mm). Cada radio es un dict con nombre,
+    coords, es_salto y dir_idx. Incluye el radio en curso si tiene al menos
+    tres puntos.
+    """
+    with open(ruta_json, "r", encoding="utf-8") as f:
+        datos = json.load(f)
+    radios = []
+    for nombre, c in (datos.get("caminos_guardados") or {}).items():
+        radios.append(dict(nombre=nombre, coords=c.get("coords", []),
+                           es_salto=c.get("es_salto", []),
+                           dir_idx=int(c.get("dir_idx", 0) or 0)))
+    act = datos.get("camino_activo") or {}
+    if len(act.get("coordenadas", [])) >= 3:
+        radios.append(dict(nombre="(radio en curso)", coords=act["coordenadas"],
+                           es_salto=act.get("es_salto", []),
+                           dir_idx=int(act.get("dir_idx", 0) or 0)))
+    return radios, float(datos.get("pixeles_por_mm") or 0.0)
+
+
+def leer_imagen(ruta: str):
+    """Como cv2.imread pero con tildes y eñes en la ruta (en Windows imread
+    no las abre). None si no se puede leer."""
+    try:
+        datos = np.fromfile(ruta, dtype=np.uint8)
+    except OSError:
+        return None
+    if datos.size == 0:
+        return None
+    return cv2.imdecode(datos, cv2.IMREAD_COLOR)
+
+
+def ruta_json_de_imagen(ruta_imagen: str) -> str:
+    d, n = os.path.split(ruta_imagen)
+    return os.path.join(d, f".{n}_dpi.json")
+
+
+def contar_limites(radio) -> int:
+    return int(sum(l.sum() for _, l in tramos_de_radio(
+        radio["coords"], radio["es_salto"], radio.get("dir_idx", 0))))
+
+
+# =============================================================================
+# Muestreo de la franja y filtros
+# =============================================================================
+
+def _muestrear(img_bgr: np.ndarray, vert: np.ndarray, banda: int):
+    """BGR a lo largo de la poligonal: una muestra por píxel de largo y
+    2·banda+1 desplazamientos perpendiculares, con interpolación bilineal.
+    Devuelve (muestras (N, 2b+1, 3) float32, largo acumulado en cada vértice).
+    """
+    seg = np.diff(vert, axis=0)
+    largo = np.hypot(seg[:, 0], seg[:, 1])
+    acum = np.concatenate([[0.0], np.cumsum(largo)])
+    s = np.arange(0.0, math.floor(acum[-1]) + 1.0)
+    k = np.clip(np.searchsorted(acum, s, side="right") - 1, 0, len(seg) - 1)
+    u = np.zeros_like(seg, dtype=float)
+    ok = largo > 1e-9
+    u[ok] = seg[ok] / largo[ok, None]
+    px = vert[k, 0] + (s - acum[k]) * u[k, 0]
+    py = vert[k, 1] + (s - acum[k]) * u[k, 1]
+    nx, ny = -u[k, 1], u[k, 0]
+    off = np.arange(-banda, banda + 1, dtype=float)
+    mx = (px[:, None] + off[None, :] * nx[:, None]).astype(np.float32)
+    my = (py[:, None] + off[None, :] * ny[:, None]).astype(np.float32)
+    out = np.empty(mx.shape + (3,), np.float32)
+    # cv2.remap no acepta mapas de más de 32767 filas
+    for a in range(0, len(s), 30000):
+        out[a:a + 30000] = cv2.remap(
+            img_bgr, mx[a:a + 30000], my[a:a + 30000], cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE)
+    return out, acum
+
+
+def _filtros(m: np.ndarray, canales=None) -> dict:
+    """Muestras BGR (…, 3) en 0–255 → un arreglo por filtro, en escala 0–255."""
+    canales = canales or [c for c, _ in CANALES]
+    b, g, r = m[..., 0], m[..., 1], m[..., 2]
+    out = {}
+    lab = hsv = None
+    for c in canales:
+        if c == "gris":
+            out[c] = 0.299 * r + 0.587 * g + 0.114 * b
+        elif c in ("rojo", "red"):
+            out[c] = r
+        elif c in ("verde", "green"):
+            out[c] = g
+        elif c in ("azul", "blue"):
+            out[c] = b
+        elif c in ("L", "a", "b"):
+            if lab is None:
+                lab = cv2.cvtColor((m / 255.0).astype(np.float32), cv2.COLOR_BGR2Lab)
+            out[c] = {"L": lab[..., 0] * 2.55, "a": lab[..., 1] + 128.0,
+                      "b": lab[..., 2] + 128.0}[c]
+        elif c in ("sat", "valor"):
+            if hsv is None:
+                hsv = cv2.cvtColor((m / 255.0).astype(np.float32), cv2.COLOR_BGR2HSV)
+            out[c] = hsv[..., 1] * 255.0 if c == "sat" else hsv[..., 2] * 255.0
+    return out
+
+
+def perfiles_poligonal(img_bgr, vert, banda, canales=None):
+    """Perfil de cada filtro a lo largo de la poligonal: el promedio de la
+    franja a lo ancho. Devuelve (dict filtro → (N,), largo acumulado)."""
+    m, acum = _muestrear(img_bgr, np.asarray(vert, float), int(banda))
+    return {k: v.mean(axis=1) for k, v in _filtros(m, canales).items()}, acum
+
+
+# =============================================================================
+# Firma del límite y parecido
+# =============================================================================
+
+def correlacion(p: np.ndarray, firma: np.ndarray):
+    """Parecido (correlación de Pearson, de −1 a 1) entre la firma y el perfil
+    alrededor de cada muestra, y la desviación estándar local del perfil.
+
+    La firma tiene largo impar, media 0 y norma 1. En los bordes, donde la
+    ventana no cabe, queda NaN.
+    """
+    n, m = len(p), len(firma)
+    h = m // 2
+    par = np.full(n, np.nan)
+    sd = np.full(n, np.nan)
+    if n < m:
+        return par, sd
+    p = np.asarray(p, float)
+    num = np.correlate(p, firma, mode="valid")
+    c1 = np.concatenate([[0.0], np.cumsum(p)])
+    c2 = np.concatenate([[0.0], np.cumsum(p * p)])
+    s1 = c1[m:] - c1[:-m]
+    s2 = c2[m:] - c2[:-m]
+    var = np.maximum(s2 - s1 * s1 / m, 1e-9)
+    par[h:n - h] = num / np.sqrt(var)
+    sd[h:n - h] = np.sqrt(var / m)
+    return par, sd
+
+
+def _ventanas(p, limites, h):
+    """Ventanas normalizadas (media 0, desviación 1) centradas en cada límite,
+    como matriz (límites × 2h+1)."""
+    p = np.asarray(p, float)
+    i = np.round(np.asarray(limites, float)).astype(int)
+    i = i[(i - h >= 0) & (i + h + 1 <= len(p))]
+    if len(i) == 0:
+        return np.zeros((0, 2 * h + 1))
+    w = p[i[:, None] + np.arange(-h, h + 1)[None, :]]
+    mu = w.mean(axis=1, keepdims=True)
+    sd = w.std(axis=1, keepdims=True)
+    ok = sd[:, 0] > 1e-6
+    return (w[ok] - mu[ok]) / sd[ok]
+
+
+def _sd_en_limites(p, limites, h):
+    """Desviación local del perfil (ventana de 2h+1) en cada límite. No
+    depende de la firma; es la misma que da `correlacion` en esos puntos."""
+    p = np.asarray(p, float)
+    m = 2 * h + 1
+    i = np.round(np.asarray(limites, float)).astype(int)
+    i = i[(i >= h) & (i < len(p) - h)]
+    if len(i) == 0:
+        return np.array([])
+    c1 = np.concatenate([[0.0], np.cumsum(p)])
+    c2 = np.concatenate([[0.0], np.cumsum(p * p)])
+    s1 = c1[i + h + 1] - c1[i - h]
+    s2 = c2[i + h + 1] - c2[i - h]
+    return np.sqrt(np.maximum(s2 - s1 * s1 / m, 1e-9) / m)
+
+
+def _firma_de(suma, n, sds):
+    """Firma y contraste a partir de la suma de las ventanas normalizadas, su
+    número y las desviaciones locales en los límites."""
+    if n < 3:
+        return None
+    firma = suma / n
+    firma = firma - firma.mean()
+    firma = firma / (np.linalg.norm(firma) + 1e-12)
+    return dict(firma=firma, contraste=float(np.median(sds)) if len(sds) else 1.0,
+                n=int(n))
+
+
+def aprender_firma(piezas, canal: str, h: int):
+    """Firma promedio del límite en un filtro, y el contraste típico (la
+    desviación local del perfil en los límites marcados), que sirve para no
+    confundir una zona lisa con ruido que casualmente se parece a la firma.
+    Devuelve None si no hay límites suficientes."""
+    suma, n, sds = np.zeros(2 * h + 1), 0, []
+    for pz in piezas:
+        w = _ventanas(pz["perfiles"][canal], pz["limites"], h)
+        suma += w.sum(axis=0)
+        n += len(w)
+        sds.append(_sd_en_limites(pz["perfiles"][canal], pz["limites"], h))
+    return _firma_de(suma, n, np.concatenate(sds) if sds else np.array([]))
+
+
+def puntaje(perfiles: dict, firmas: dict, peso_contraste: float):
+    """Parecido combinado de los filtros del modelo, de −1 a 1.
+
+    Donde la madera casi no cambia (desviación local menor que
+    `peso_contraste` veces la típica de un límite), el parecido se rebaja en
+    proporción: una zona lisa con algo de ruido puede parecerse a la firma
+    por casualidad, y sin esto se llenaba de límites falsos.
+    """
+    total = None
+    for canal, f in firmas.items():
+        par, sd = correlacion(perfiles[canal], f["firma"])
+        if peso_contraste > 0:
+            par = par * np.minimum(1.0, sd / (peso_contraste * f["contraste"]))
+        total = par if total is None else total + par
+    return total / max(1, len(firmas))
+
+
+def picos(puntaje_: np.ndarray, umbral: float, dist_min: float):
+    """Posiciones (muestras) y alturas de los máximos de parecido sobre el
+    umbral, separados al menos `dist_min` muestras."""
+    s = np.nan_to_num(puntaje_, nan=-1.0)
+    pk, pr = find_peaks(s, height=float(umbral), distance=max(1, int(dist_min)))
+    return pk.astype(float), pr["peak_heights"]
+
+
+# =============================================================================
+# Comparar lo detectado con lo marcado
+# =============================================================================
+
+def tolerancias(limites: np.ndarray, ppm: float) -> np.ndarray:
+    """Cuán lejos puede quedar un límite detectado para contar como acierto:
+    0,05 mm (al menos 3 px), pero nunca más de 45 % del anillo más angosto de
+    los dos vecinos, para que no se pueda acertar el límite de al lado."""
+    a = np.diff(limites)
+    izq = np.concatenate([[np.inf], a])
+    der = np.concatenate([a, [np.inf]])
+    base = max(3.0, 0.05 * ppm) if ppm > 0 else 3.0
+    return np.minimum(base, 0.45 * np.minimum(izq, der))
+
+
+def emparejar(detectados, marcados, tol):
+    """(aciertos, falsos, no encontrados, errores de posición de los aciertos).
+
+    Como la tolerancia es menor que medio anillo, cada detectado cae a lo más
+    en la ventana de un marcado; cada marcado se queda con su detectado más
+    cercano y el resto de los detectados cuentan como falsos.
+    """
+    det = np.asarray(detectados, float)
+    ver = np.asarray(marcados, float)
+    if len(ver) == 0:
+        return 0, len(det), 0, []
+    if len(det) == 0:
+        return 0, 0, len(ver), []
+    j = np.clip(np.searchsorted(ver, det), 1, max(1, len(ver) - 1))
+    if len(ver) == 1:
+        k = np.zeros(len(det), dtype=int)
+    else:
+        izq, der = ver[j - 1], ver[j]
+        k = np.where(np.abs(det - izq) <= np.abs(det - der), j - 1, j)
+    e = np.abs(det - ver[k])
+    ok = e <= tol[k]
+    mejor = np.full(len(ver), np.inf)
+    np.minimum.at(mejor, k[ok], e[ok])
+    m = np.isfinite(mejor)
+    tp = int(m.sum())
+    return tp, len(det) - tp, len(ver) - tp, list(mejor[m])
+
+
+def f1(tp, fp, fn) -> float:
+    return 2.0 * tp / max(1.0, 2.0 * tp + fp + fn)
+
+
+# =============================================================================
+# Datos de entrenamiento
+# =============================================================================
+
+# Semianchos de la firma que se prueban, en mm. En las imágenes de prueba
+# ganaron desde 0,03 mm (rodelas de anillos muy angostos, donde el límite es
+# una línea fina) hasta 0,3 mm o más (sándalo, lenga), así que se prueba todo
+# ese rango.
+SEMIANCHOS_MM = (0.03, 0.05, 0.085, 0.13, 0.21, 0.32, 0.48, 0.7)
+PESOS_CONTRASTE = (0.5, 1.0)
+UMBRALES = np.round(np.arange(0.0, 0.951, 0.025), 3)
+MIN_LIMITES = 20
+
+
+def piezas_de_imagen(img_bgr, radios, ppm, banda, imagen="", canales=None):
+    """Perfiles de todos los tramos de los radios dados, con sus límites.
+
+    Cada pieza: imagen, radio, perfiles (filtro → arreglo, una muestra por
+    píxel), limites (posición en muestras), ppm. Los tramos demasiado cortos
+    para tener un límite adentro se descartan.
+    """
+    piezas = []
+    for r in radios:
+        for v, lim in tramos_de_radio(r["coords"], r["es_salto"], r.get("dir_idx", 0)):
+            if lim.sum() == 0 or len(v) < 2:
+                continue
+            seg = np.diff(v, axis=0)
+            largo = np.hypot(seg[:, 0], seg[:, 1])
+            if largo.sum() < 4:
+                continue
+            perfiles, acum = perfiles_poligonal(img_bgr, v, banda, canales)
+            # vert/acum/inicio/f: para volver de una muestra a un punto de la
+            # imagen (inicio en px de la poligonal, f muestras por px).
+            piezas.append(dict(imagen=imagen, radio=r["nombre"], perfiles=perfiles,
+                               limites=acum[lim].astype(float), ppm=float(ppm or 0),
+                               vert=v, acum=acum, inicio=0.0, f=1.0))
+    return piezas
+
+
+def _remuestrear(pieza, paso_mm):
+    """Lleva una pieza a `paso_mm` por muestra, si su resolución es otra."""
+    ppm = pieza["ppm"]
+    if ppm <= 0 or abs(1.0 / ppm - paso_mm) < 1e-9:
+        return pieza
+    f = (1.0 / ppm) / paso_mm            # muestras nuevas por muestra vieja
+    n = len(next(iter(pieza["perfiles"].values())))
+    x_nuevo = np.arange(0.0, (n - 1) * f + 1e-9, 1.0) / f
+    perf = {k: np.interp(x_nuevo, np.arange(n), v) for k, v in pieza["perfiles"].items()}
+    return dict(pieza, perfiles=perf, limites=pieza["limites"] * f, ppm=1.0 / paso_mm,
+                f=pieza.get("f", 1.0) * f)
+
+
+def _grupos_validacion(piezas):
+    """Cómo partir los datos para probar sin hacer trampa: por imagen si hay
+    varias; si no, por radio; si hay un solo radio, por trozos de sus tramos.
+    Devuelve una lista de listas de índices de piezas (al menos 2 grupos) o
+    None si no se puede partir."""
+    imagenes = sorted({p["imagen"] for p in piezas})
+    if len(imagenes) >= 2:
+        return [[i for i, p in enumerate(piezas) if p["imagen"] == im] for im in imagenes], "imagen"
+    radios = sorted({p["radio"] for p in piezas})
+    if len(radios) >= 2:
+        return [[i for i, p in enumerate(piezas) if p["radio"] == r] for r in radios], "radio"
+    if len(piezas) >= 2:
+        k = min(4, len(piezas))
+        return [list(range(j, len(piezas), k)) for j in range(k)], "tramo"
+    return None, ""
+
+
+def _partir_pieza(pieza, partes=3):
+    """Corta una pieza larga en trozos por los límites (para validar cuando
+    hay un solo tramo)."""
+    lim = pieza["limites"]
+    if len(lim) < 2 * partes:
+        return [pieza]
+    cortes = [int(lim[len(lim) * j // partes]) for j in range(1, partes)]
+    n = len(next(iter(pieza["perfiles"].values())))
+    bordes = [0] + cortes + [n]
+    out = []
+    for a, b in zip(bordes[:-1], bordes[1:]):
+        m = (lim >= a) & (lim < b)
+        out.append(dict(pieza, radio=f"{pieza['radio']}·{len(out) + 1}",
+                        perfiles={k: v[a:b] for k, v in pieza["perfiles"].items()},
+                        limites=lim[m] - a,
+                        inicio=pieza.get("inicio", 0.0) + a / pieza.get("f", 1.0)))
+    return out
+
+
+def _dist_min(piezas) -> float:
+    """Separación mínima entre límites detectados: la mitad de los anillos
+    más angostos marcados (percentil 2), en muestras."""
+    anchos = np.concatenate([np.diff(p["limites"]) for p in piezas] or [np.array([])])
+    anchos = anchos[anchos > 0]
+    if len(anchos) == 0:
+        return 3.0
+    return max(2.0, 0.5 * float(np.percentile(anchos, 2)))
+
+
+def _conteos(pz, punt, h, dist_min, umbrales):
+    """Para cada umbral en una pieza: aciertos, falsos, no encontrados, suma
+    de los errores de posición y número de aciertos (matriz umbrales × 5).
+    Los primeros y últimos h puntos no se evalúan (la firma no cabe).
+
+    Da lo mismo que llamar a `emparejar` con los picos sobre cada umbral,
+    pero de una vez: el marcado más cercano a cada pico y su distancia no
+    dependen del umbral, solo cuáles picos entran.
+    """
+    umbrales = np.asarray(umbrales, float)
+    out = np.zeros((len(umbrales), 5))
+    lo, hi = h + 1, len(punt) - h - 2
+    pk, alt = picos(punt, float(np.min(umbrales)), dist_min)
+    m = (pk >= lo) & (pk <= hi)
+    pk, alt = pk[m], alt[m]
+    lim = pz["limites"]
+    tol = tolerancias(lim, pz["ppm"])
+    dentro = (lim >= lo) & (lim <= hi)
+    fuera = lim[~dentro]
+    if len(fuera) and len(pk):
+        cerca = np.min(np.abs(pk[:, None] - fuera[None, :]), axis=1) <= 3
+        pk, alt = pk[~cerca], alt[~cerca]
+    ver, tol = lim[dentro], tol[dentro]
+    n_det = (alt[None, :] >= umbrales[:, None]).sum(axis=1)
+    if len(ver) == 0 or len(pk) == 0:
+        out[:, 1] = n_det
+        out[:, 2] = len(ver)
+        return out
+    if len(ver) == 1:
+        k = np.zeros(len(pk), dtype=int)
+    else:
+        j = np.clip(np.searchsorted(ver, pk), 1, len(ver) - 1)
+        k = np.where(np.abs(pk - ver[j - 1]) <= np.abs(pk - ver[j]), j - 1, j)
+    e = np.abs(pk - ver[k])
+    ok = e <= tol[k]
+    tp = np.zeros(len(umbrales))
+    es = np.zeros(len(umbrales))
+    if ok.any():
+        k, e, alt_ok = k[ok], e[ok], alt[ok]
+        orden = np.argsort(k, kind="stable")
+        k, e, alt_ok = k[orden], e[orden], alt_ok[orden]
+        inicios = np.flatnonzero(np.r_[True, k[1:] != k[:-1]])
+        # error de cada pico que entra con cada umbral; el resto, infinito
+        E = np.where(alt_ok[None, :] >= umbrales[:, None], e[None, :], np.inf)
+        mejor = np.minimum.reduceat(E, inicios, axis=1)    # umbrales × marcados
+        fin = np.isfinite(mejor)
+        tp = fin.sum(axis=1).astype(float)
+        es = np.where(fin, mejor, 0.0).sum(axis=1)
+    out[:, 0] = tp
+    out[:, 1] = n_det - tp
+    out[:, 2] = len(ver) - tp
+    out[:, 3] = es
+    out[:, 4] = tp
+    return out
+
+
+# =============================================================================
+# Entrenar
+# =============================================================================
+
+class Cancelado(Exception):
+    pass
+
+
+def entrenar(piezas, banda: int, progreso=None, cancelado=None,
+             canales=None, semianchos_mm=SEMIANCHOS_MM, pesos=PESOS_CONTRASTE):
+    """Busca el filtro y la firma que mejor encuentran los límites marcados.
+
+    piezas: lo que devuelve `piezas_de_imagen` (de una o varias imágenes).
+    progreso(fraccion, texto) y cancelado() son opcionales, para el diálogo.
+
+    Devuelve un dict con:
+      ranking  — un renglón por filtro, del mejor al peor: canal, f1,
+                 encontrados (fracción de los marcados), falsos (fracción de
+                 los detectados), error_mm, semiancho_mm, umbral, peso
+      validacion — "imagen", "radio", "tramo" o "" (sin validación: el
+                 puntaje se midió sobre los mismos datos con que aprendió)
+      n_limites, n_radios, n_imagenes, paso_mm
+
+    El puntaje de cada renglón es el de una prueba honesta: cada grupo (una
+    imagen, un radio o un trozo) se busca con la firma aprendida sin él, y
+    con el semiancho, el peso y el umbral que mejor anduvieron en los
+    *otros* grupos. Elegirlos mirando también el grupo que se prueba daba
+    entre 0,01 y 0,11 más de lo que después se conseguía en una imagen
+    nueva. Lo que se guarda (semiancho, peso, umbral) se elige con todos
+    los grupos juntos, que es lo mejor que se sabe para una imagen nueva.
+    """
+    canales = canales or [c for c, _ in CANALES]
+    piezas = [p for p in piezas if len(p["limites"])]
+    n_lim = int(sum(len(p["limites"]) for p in piezas))
+    if n_lim < MIN_LIMITES:
+        raise ValueError(
+            f"Hay {n_lim} límites marcados en lo elegido; hacen falta al "
+            f"menos {MIN_LIMITES} para aprender algo confiable.")
+
+    # Una sola escala para todas: la de la imagen más fina.
+    ppms = [p["ppm"] for p in piezas if p["ppm"] > 0]
+    paso_mm = 1.0 / max(ppms) if ppms else 1.0
+    piezas = [_remuestrear(p, paso_mm) for p in piezas]
+
+    grupos, modo = _grupos_validacion(piezas)
+    if grupos is None and len(piezas) == 1:
+        piezas = _partir_pieza(piezas[0])
+        grupos, modo = _grupos_validacion(piezas)
+        modo = "tramo" if grupos else ""
+
+    hs = sorted({max(2, int(round(s / paso_mm))) for s in semianchos_mm})
+    combos = [(c, h, w) for c in canales for h in hs for w in pesos]
+    total = len(combos)
+    pliegues = grupos if grupos else [list(range(len(piezas)))]
+    nu = len(UMBRALES)
+    # Por combinación: aciertos, falsos y no encontrados, y suma y número de
+    # errores, para cada grupo de prueba y cada umbral.
+    conteos = {c: (np.zeros((len(pliegues), nu, 3)), np.zeros((len(pliegues), nu, 2)))
+               for c in combos}
+    # Lo que no depende del filtro: qué piezas aprenden en cada pliegue y la
+    # separación mínima entre límites.
+    entrena_en = []
+    for prueba_idx in pliegues:
+        excl = set(prueba_idx) if grupos else set()
+        idx = [i for i in range(len(piezas)) if i not in excl]
+        entrena_en.append((idx, _dist_min([piezas[i] for i in idx])))
+    n = 0
+    for canal in canales:
+        for h in hs:
+            if cancelado and cancelado():
+                raise Cancelado()
+            if progreso:
+                progreso(n / total, f"Probando {nombre_filtro(canal)}…")
+            n += len(pesos)
+            # Ventanas y desviaciones de cada pieza, una vez: cada pliegue
+            # aprende sumando las de sus piezas.
+            sumas, cuantas, sds = [], [], []
+            for pz in piezas:
+                w = _ventanas(pz["perfiles"][canal], pz["limites"], h)
+                sumas.append(w.sum(axis=0))
+                cuantas.append(len(w))
+                sds.append(_sd_en_limites(pz["perfiles"][canal], pz["limites"], h))
+            for g, prueba_idx in enumerate(pliegues):
+                idx, dmin = entrena_en[g]
+                firma = _firma_de(np.sum([sumas[i] for i in idx], axis=0),
+                                  sum(cuantas[i] for i in idx),
+                                  np.concatenate([sds[i] for i in idx]))
+                if firma is None:
+                    continue
+                for i in prueba_idx:
+                    pz = piezas[i]
+                    par, sd = correlacion(pz["perfiles"][canal], firma["firma"])
+                    for peso in pesos:
+                        punt = par * np.minimum(1.0, sd / (peso * firma["contraste"])) if peso > 0 else par
+                        r = _conteos(pz, punt, h, dmin, UMBRALES)
+                        C, E = conteos[(canal, h, peso)]
+                        C[g] += r[:, :3]
+                        E[g] += r[:, 3:]
+
+    def _f1s(A):          # A: (..., 3) → F1 en cada posición
+        tp, fp, fn = A[..., 0], A[..., 1], A[..., 2]
+        return np.where(tp > 0, 2 * tp / np.maximum(1, 2 * tp + fp + fn), 0.0)
+
+    ranking = []
+    for canal in canales:
+        mios = [c for c in combos if c[0] == canal]
+        if not mios:
+            continue
+        Cs = np.stack([conteos[c][0] for c in mios])      # (combos, grupos, umbrales, 3)
+        Es = np.stack([conteos[c][1] for c in mios])
+        # Lo que se guarda: lo mejor con todos los grupos juntos.
+        F = _f1s(Cs.sum(1))
+        j, k = np.unravel_index(int(np.argmax(F)), F.shape)
+        _, h, peso = mios[j]
+        # La prueba honesta: cada grupo, con lo mejor de los otros.
+        tot, err, elegidos = np.zeros(3), np.zeros(2), []
+        for g in range(len(pliegues)):
+            if len(pliegues) > 1:
+                Fo = _f1s(Cs.sum(1) - Cs[:, g])
+            else:
+                Fo = F
+            jg, kg = np.unravel_index(int(np.argmax(Fo)), Fo.shape)
+            tot += Cs[jg, g, kg]
+            err += Es[jg, g, kg]
+            elegidos.append(dict(h=int(mios[jg][1]), peso=float(mios[jg][2]),
+                                 umbral=float(UMBRALES[kg])))
+        tp, fp, fn = tot
+        ranking.append(dict(
+            canal=canal, h=int(h), semiancho_mm=h * paso_mm, peso=float(peso),
+            umbral=float(UMBRALES[k]), f1=float(f1(tp, fp, fn)),
+            f1_datos=float(F[j, k]),
+            encontrados=float(tp / max(1, tp + fn)),
+            falsos=float(fp / max(1, tp + fp)),
+            error_mm=float(err[0] / err[1] * paso_mm) if err[1] else float("nan"),
+            aciertos=int(tp), n_falsos=int(fp), no_encontrados=int(fn),
+            pliegues=elegidos))
+    ranking.sort(key=lambda r: -r["f1"])
+    if progreso:
+        progreso(1.0, "Listo.")
+    return dict(
+        ranking=ranking, piezas=piezas, paso_mm=paso_mm, banda=int(banda),
+        validacion=modo, n_limites=n_lim,
+        n_radios=len({(p["imagen"], p["radio"].split("·")[0]) for p in piezas}),
+        n_imagenes=len({p["imagen"] for p in piezas}),
+        dist_min_mm=_dist_min(piezas) * paso_mm)
+
+
+def modelo_desde_ranking(res: dict, renglon: dict, imagenes=()) -> dict:
+    """Lo aprendido para un filtro, listo para guardar en el perfil: la firma
+    se vuelve a aprender con TODOS los datos (la validación solo sirvió para
+    medir y para elegir el umbral)."""
+    firma = aprender_firma(res["piezas"], renglon["canal"], renglon["h"])
+    return {
+        "version": 1,
+        "canal": renglon["canal"],
+        "firma": [round(float(x), 5) for x in firma["firma"]],
+        "contraste": round(float(firma["contraste"]), 4),
+        "paso_mm": float(res["paso_mm"]),
+        "semiancho_mm": float(renglon["semiancho_mm"]),
+        "peso_contraste": float(renglon["peso"]),
+        "umbral": float(renglon["umbral"]),
+        "dist_min_mm": float(res["dist_min_mm"]),
+        "banda_px": int(res["banda"]),
+        "fecha": date.today().isoformat(),
+        "n_limites": int(res["n_limites"]),
+        "n_radios": int(res["n_radios"]),
+        "n_imagenes": int(res["n_imagenes"]),
+        "imagenes": [os.path.basename(i) for i in imagenes][:50],
+        "validacion": res["validacion"],
+        "f1": round(float(renglon["f1"]), 4),
+        "encontrados": round(float(renglon["encontrados"]), 4),
+        "falsos": round(float(renglon["falsos"]), 4),
+        "error_mm": (round(float(renglon["error_mm"]), 4)
+                     if np.isfinite(renglon["error_mm"]) else None),
+        "ranking": [{"canal": r["canal"], "f1": round(float(r["f1"]), 4)}
+                    for r in res["ranking"]],
+    }
+
+
+# =============================================================================
+# Usar lo aprendido en una imagen nueva
+# =============================================================================
+
+def firma_a_escala(modelo: dict, ppm: float):
+    """La firma del modelo llevada a los píxeles de otra imagen.
+    Devuelve (firma, semiancho en px)."""
+    f = np.asarray(modelo["firma"], float)
+    paso = float(modelo.get("paso_mm") or 0) or (1.0 / ppm if ppm > 0 else 1.0)
+    h0 = len(f) // 2
+    if ppm <= 0 or abs(1.0 / ppm - paso) < 1e-9:
+        return f, h0
+    paso_t = 1.0 / ppm
+    h = max(2, int(round(h0 * paso / paso_t)))
+    x0 = (np.arange(len(f)) - h0) * paso
+    xt = (np.arange(2 * h + 1) - h) * paso_t
+    ft = np.interp(xt, x0, f)
+    ft -= ft.mean()
+    ft /= np.linalg.norm(ft) + 1e-12
+    return ft, h
+
+
+def detectar_en_linea(img_bgr, p1, p2, modelo: dict, ppm: float,
+                      med_a_cor: bool = True, banda: int | None = None):
+    """Busca los límites entre p1 y p2 con lo aprendido.
+
+    med_a_cor: si p1→p2 va de la médula hacia la corteza. Importa: la firma
+    de muchas especies no es simétrica (madera tardía oscura que termina de
+    golpe en la temprana clara) y aplicada al revés pone cada límite unos
+    píxeles corrido.
+
+    Devuelve un dict con:
+      distancias — posición de cada muestra desde p1, en px
+      perfil     — el filtro del modelo a lo largo de la línea (0–255)
+      puntaje    — parecido con la firma (−1 a 1)
+      picos, alturas — todos los máximos de parecido entre p1 y p2 (para
+                   que la vista previa filtre por umbral sin recalcular)
+      umbral, dist_min_px, canal
+    """
+    canal = modelo["canal"]
+    banda = int(modelo.get("banda_px", 5) if banda is None else banda)
+    firma, h = firma_a_escala(modelo, ppm)
+    if not med_a_cor:
+        firma = firma[::-1].copy()
+    x0, y0 = map(float, p1)
+    x1, y1 = map(float, p2)
+    largo = math.hypot(x1 - x0, y1 - y0)
+    vacio = dict(distancias=np.array([]), perfil=np.array([]), puntaje=np.array([]),
+                 picos=np.array([]), alturas=np.array([]), umbral=float(modelo["umbral"]),
+                 dist_min_px=0.0, canal=canal)
+    if largo < 2:
+        return vacio
+    ux, uy = (x1 - x0) / largo, (y1 - y0) / largo
+    # La línea se alarga un semiancho por lado: así los límites pegados a
+    # los clics también tienen la firma entera alrededor.
+    vert = np.array([[x0 - h * ux, y0 - h * uy], [x1 + h * ux, y1 + h * uy]])
+    perfiles, _ = perfiles_poligonal(img_bgr, vert, banda, [canal])
+    p = perfiles[canal]
+    dist = np.arange(len(p), dtype=float) - h
+    punt = puntaje(perfiles, {canal: dict(firma=firma, contraste=modelo.get("contraste", 1.0))},
+                   float(modelo.get("peso_contraste", 0.5)))
+    dmin = max(2.0, float(modelo.get("dist_min_mm", 0.0)) * ppm) if ppm > 0 else 3.0
+    pk, alt = picos(punt, -1.0, dmin)
+    d = pk - h
+    m = (d >= 0) & (d <= largo)
+    return dict(distancias=dist, perfil=p, puntaje=punt, picos=d[m], alturas=alt[m],
+                umbral=float(modelo["umbral"]), dist_min_px=dmin, canal=canal)
+
+
+# =============================================================================
+# Para mostrar el resultado
+# =============================================================================
+
+def punto_en_pieza(pieza, s: float):
+    """Punto (x, y) de la imagen que corresponde a la muestra s de la pieza."""
+    d = pieza.get("inicio", 0.0) + float(s) / pieza.get("f", 1.0)
+    acum, v = pieza["acum"], pieza["vert"]
+    k = int(np.clip(np.searchsorted(acum, d, side="right") - 1, 0, len(v) - 2))
+    largo = acum[k + 1] - acum[k]
+    t = 0.0 if largo <= 0 else (d - acum[k]) / largo
+    return (float(v[k, 0] + t * (v[k + 1, 0] - v[k, 0])),
+            float(v[k, 1] + t * (v[k + 1, 1] - v[k, 1])))
+
+
+def _clasificar(det, ver, tol):
+    """Como emparejar, pero dice cuáles: (detectados que aciertan, falsos,
+    marcados no encontrados), como arreglos de posiciones."""
+    det = np.asarray(det, float)
+    ver = np.asarray(ver, float)
+    if len(ver) == 0 or len(det) == 0:
+        return np.array([]), det, ver
+    if len(ver) == 1:
+        k = np.zeros(len(det), dtype=int)
+    else:
+        j = np.clip(np.searchsorted(ver, det), 1, len(ver) - 1)
+        k = np.where(np.abs(det - ver[j - 1]) <= np.abs(det - ver[j]), j - 1, j)
+    e = np.abs(det - ver[k])
+    ok = e <= tol[k]
+    mejor = np.full(len(ver), np.inf)
+    np.minimum.at(mejor, k[ok], e[ok])
+    gana = ok & (e <= mejor[k])
+    # si dos detectados empatan para el mismo marcado, gana el primero
+    vistos, acierto = set(), np.zeros(len(det), bool)
+    for i in np.flatnonzero(gana):
+        if k[i] not in vistos:
+            vistos.add(k[i])
+            acierto[i] = True
+    encontrado = np.zeros(len(ver), bool)
+    encontrado[list(vistos)] = True
+    return det[acierto], det[~acierto], ver[~encontrado]
+
+
+def detecciones_validadas(res: dict, renglon: dict):
+    """Lo que habría marcado DPI en cada pieza con ese filtro, aprendiendo
+    sin la imagen (o el radio) de la pieza, como en la validación.
+
+    Devuelve una lista paralela a res["piezas"] de dicts con aciertos, falsos
+    y perdidos (posiciones en muestras), o None en las piezas no evaluadas.
+    """
+    piezas = res["piezas"]
+    grupos, _ = _grupos_validacion(piezas)
+    pliegues = grupos if grupos else [list(range(len(piezas)))]
+    canal = renglon["canal"]
+    elegidos = renglon.get("pliegues") or []
+    out = [None] * len(piezas)
+    for g, prueba_idx in enumerate(pliegues):
+        # Cada grupo con lo que se eligió sin mirarlo, como en la prueba.
+        e = elegidos[g] if g < len(elegidos) else renglon
+        h, peso, umbral = int(e["h"]), float(e["peso"]), float(e["umbral"])
+        excl = set(prueba_idx) if grupos else set()
+        entren = [p for i, p in enumerate(piezas) if i not in excl]
+        firma = aprender_firma(entren, canal, h)
+        if firma is None:
+            continue
+        dmin = _dist_min(entren)
+        for i in prueba_idx:
+            pz = piezas[i]
+            punt = puntaje(pz["perfiles"], {canal: firma}, peso)
+            lo, hi = h + 1, len(punt) - h - 2
+            pk, _ = picos(punt, umbral, dmin)
+            pk = pk[(pk >= lo) & (pk <= hi)]
+            lim = pz["limites"]
+            tol = tolerancias(lim, pz["ppm"])
+            dentro = (lim >= lo) & (lim <= hi)
+            fuera = lim[~dentro]
+            if len(fuera) and len(pk):
+                pk = pk[np.min(np.abs(pk[:, None] - fuera[None, :]), axis=1) > 3]
+            a, f, p = _clasificar(pk, lim[dentro], tol[dentro])
+            out[i] = dict(aciertos=a, falsos=f, perdidos=p)
+    return out
+
+
+def ventanas_del_filtro(res: dict, renglon: dict):
+    """Las ventanas normalizadas alrededor de cada límite marcado, para
+    dibujar cómo se ve un límite en ese filtro. (x en mm, matriz n × largo)"""
+    h = renglon["h"]
+    v = [_ventanas(pz["perfiles"][renglon["canal"]], pz["limites"], h)
+         for pz in res["piezas"]]
+    x = (np.arange(2 * h + 1) - h) * res["paso_mm"]
+    return x, (np.vstack(v) if v else np.zeros((0, 2 * h + 1)))
