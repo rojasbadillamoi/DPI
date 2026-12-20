@@ -7395,7 +7395,10 @@ class PestanaImagen(QWidget):
             return
 
         try:
-            dpi_pos, anio_datado, coords_px, saltos = self._parsear_pos(ruta)
+            import modulo_entrenamiento as _me
+            leido = _me.parsear_pos(ruta, DPI_DEFECTO)
+            dpi_pos, anio_datado = leido["dpi"], leido["anio"]
+            coords_px, saltos = leido["coords"], leido["saltos"]
         except (OSError, ValueError) as exc:
             return QMessageBox.critical(self, "Error", f"No se pudo procesar el archivo:\n{exc}")
 
@@ -7423,8 +7426,11 @@ class PestanaImagen(QWidget):
             anio_medula  = anio_corteza - anillos_validos + 1
         self.spin_corteza.setValue(anio_corteza)
         self.spin_medula.setValue(anio_medula)
-        # Asegurar que la dirección quede en Médula→Corteza (+1)
-        self.combo_dir.setCurrentIndex(0)
+        # Sentido de los puntos: CooRecorder los guarda de la corteza hacia la
+        # médula (o lo dice la médula, si el archivo la trae). Antes se ponía
+        # siempre Médula→Corteza y los años quedaban al revés hasta cambiar
+        # Dir a mano. Los .pos que exportaba DPI hasta la 2.7 se leen como antes.
+        self.combo_dir.setCurrentIndex(leido["dir_idx"])
         self.spin_medula.blockSignals(False)
         self.spin_corteza.blockSignals(False)
 
@@ -7442,10 +7448,11 @@ class PestanaImagen(QWidget):
         entrenar la autodetección con series medidas en CooRecorder.
         """
         import modulo_entrenamiento as _me
-        dpi, anio_datado, coords_px, saltos, _medula, _img = _me.parsear_pos(ruta, DPI_DEFECTO)
-        return dpi, anio_datado, coords_px, saltos
+        d = _me.parsear_pos(ruta, DPI_DEFECTO)
+        return d["dpi"], d["anio"], d["coords"], d["saltos"]
 
-    def _escribir_pos(self, ruta, coords_px, saltos, dpi, anio_corteza, codigo):
+    def _escribir_pos(self, ruta, coords_px, saltos, dpi, anio_corteza, codigo,
+                      dir_idx: int = 1):
         """Escribe la medición en formato .pos (CooRecorder).
 
         Las coordenadas internas están en píxeles de la imagen; el .pos las
@@ -7458,7 +7465,20 @@ class PestanaImagen(QWidget):
         que lee `_parsear_pos`. Nota: los tipos finos de salto (EW/LW,
         espacio, quiebre) se colapsan a "gap" en el .pos; la fidelidad total
         de esos tipos vive en el estado JSON del programa.
+
+        Los puntos se escriben de la corteza hacia la médula, como los guarda
+        CooRecorder y como los leen CooRecorder y dplR. Un radio medido de la
+        médula a la corteza (dir_idx 0) se da vuelta, con sus saltos: el salto
+        del segmento i-1→i pasa al segmento que llega al punto n-i. Antes se
+        escribían en el orden medido.
         """
+        import modulo_entrenamiento as _me
+        coords_px = [tuple(c) for c in coords_px]
+        saltos = list(saltos)[:len(coords_px)] + [False] * max(0, len(coords_px) - len(saltos))
+        if dir_idx == 0 and len(coords_px) > 1:
+            n = len(coords_px)
+            coords_px = coords_px[::-1]
+            saltos = [False] + [saltos[n - j] for j in range(1, n)]
         ppm = dpi / MM_POR_PULGADA  # píxeles por mm
         if ppm <= 0:
             ppm = 1.0
@@ -7472,6 +7492,7 @@ class PestanaImagen(QWidget):
         if anio_corteza is not None:
             lineas.append(f"#C DATED {int(anio_corteza)}")
         lineas.append(f"#C Code {codigo}")
+        lineas.append(_me.MARCA_POS_DPI)
 
         buffer_linea: list[str] = []
         for i, (x_px, y_px) in enumerate(coords_px):
@@ -7796,10 +7817,15 @@ class PestanaImagen(QWidget):
         # medición e interoperar con CooRecorder u otros programas. Las
         # anomalías y la info de EW/LW se exportan por separado.
         if tipo == "pos":
+            import modulo_entrenamiento as _me
             anio_corteza = max((d["anio"] for d in datos), default=None)
             dpi = self.vista.pixeles_por_mm * MM_POR_PULGADA
+            # Los años de `datos` van en el orden de los puntos: dicen si el
+            # radio se midió desde la médula o desde la corteza.
+            dir_idx = _me.sentido_de_camino({"datos_medidos": datos},
+                                            self.combo_dir.currentIndex())
             self._escribir_pos(ruta, coords_export, saltos_export,
-                               dpi, anio_corteza, codigo)
+                               dpi, anio_corteza, codigo, dir_idx=dir_idx)
             return
 
         ordenados = sorted(datos, key=lambda d: d["anio"])

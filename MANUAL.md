@@ -247,9 +247,10 @@ que ya mediste.
    especie ya medidas, y con `＋ Las otras … medidas de esta carpeta`, de una
    vez todas las de la carpeta de la imagen abierta (úsalo solo si son de la
    misma especie). Sirven las medidas en DPI y las medidas en **CooRecorder**:
-   si al lado de la imagen está su `.pos` con el mismo nombre, se usa sin
-   importarlo (en la lista dice «· CooRecorder»); también puedes elegir el
-   `.pos` directamente. Entrena con varias imágenes: con una sola, DPI no
+   los `.pos` que están al lado de la imagen y la nombran (o tienen su mismo
+   nombre) se usan sin importarlos, uno por radio, como en una rodela con
+   `BBL101a.pos` y `BBL101b.pos` (en la lista dice «· CooRecorder»); también
+   puedes elegir un `.pos` directamente. Entrena con varias imágenes: con una sola, DPI no
    puede saber cómo andará en otras.
 3. Ajusta el **ancho de la franja**. Sobre la imagen, la **franja verde** es lo
    que DPI va a leer en cada radio y las rayas blancas son tus límites. Los
@@ -295,7 +296,8 @@ acertó 0,71 (los valles, 0,17), pero lo aprendido de los tarugos no encontró
 casi nada (0,02) en una imagen de 14 cm de ancho, y en una foto de otra
 resolución acertó menos que los valles. Si mides de las dos clases,
 conviene una especie para cada una (por ejemplo «Lenga · tarugos» y «Lenga ·
-rodelas»). **Lo aprendido de otra especie puede andar peor que el método de
+rodelas»): en ciprés, lo aprendido de las rodelas acertó 0,68 en los tarugos,
+y lo aprendido de los mismos tarugos, 0,89. **Lo aprendido de otra especie puede andar peor que el método de
 siempre**: lo de lenga acertó 0,01 en *N. fernandeziana*, donde los valles
 acertaban 0,26–0,44, y lo de sándalo, nada en lenga ni en araucaria.
 Revisa que la especie elegida sea la de la muestra antes de autodetectar.
@@ -364,8 +366,13 @@ Para una sección con radios A, B, C:
    en colores distintos, y los activas o apagas desde la lista de la derecha
    (el que apagas sigue apagado aunque hagas zoom).
 
-`💾 Exp` exporta un radio en Tucson (`.rwl`/`.txt`), CSV, Excel o `.pos`. Las
-anomalías, los casilleros de médula/corteza y el pith offset van
+`💾 Exp` exporta un radio en Tucson (`.rwl`/`.txt`), CSV, Excel o `.pos`. El
+`.pos` lleva los puntos de la corteza hacia la médula, como lo guarda
+CooRecorder, aunque el radio se haya medido desde la médula: así lo leen
+bien CooRecorder y dplR. Al revés, `📥 Cargar .pos` deja **Dir** en
+Corteza→Médula (o según la médula, si el archivo la trae), y los años quedan
+bien sin tocar nada; los `.pos` que exportaba DPI hasta la 2.7 se cargan como
+antes. Las anomalías, los casilleros de médula/corteza y el pith offset van
 automáticamente a un archivo lateral oculto `.<nombre>.anom.json`, que se
 vuelve a cargar solo cuando reimportas el `.rwl`.
 

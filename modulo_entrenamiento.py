@@ -158,18 +158,33 @@ def radios_de_json(ruta_json: str):
 
 EXT_IMAGEN = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 
+# Marca que DPI escribe desde la 2.8.0 en los .pos que exporta: los puntos van
+# de la corteza a la médula, como en CooRecorder.
+MARCA_POS_DPI = "#C DPI: puntos de la corteza a la medula"
+# Primera línea de los .pos que exportaba DPI hasta la 2.7: los puntos iban en
+# el orden en que se midieron y DPI los volvía a leer de la médula a la corteza.
+_CABECERA_POS_DPI_VIEJA = "formato de coordenadas compatible CooRecorder"
 
-def parsear_pos(ruta: str, dpi_defecto: float = 2400.0):
+
+def parsear_pos(ruta: str, dpi_defecto: float = 2400.0) -> dict:
     """Lee un .pos de CooRecorder.
 
-    Devuelve (dpi, año de #C DATED o None, coords en px, saltos, médula en px
-    o None, nombre de la imagen de #Imagefile o None). Las coordenadas vienen
-    en mm; dos puntos en un mismo renglón son un salto (el segundo es el mismo
-    límite visto en otro lugar), como lo escribe CooRecorder.
+    Devuelve un dict con dpi, anio (#C DATED o None), coords (px), saltos,
+    medula (px o None), imagen (nombre de #Imagefile o None) y dir_idx.
+    Las coordenadas vienen en mm; dos puntos en un mismo renglón son un salto
+    (el segundo es el mismo límite visto en otro lugar), como lo escribe
+    CooRecorder.
+
+    dir_idx es el sentido de los puntos (0 médula→corteza, 1 al revés).
+    CooRecorder los guarda de la corteza hacia la médula; si el archivo trae
+    la médula (CooRecorder 7.8 o más nuevo), el sentido sale de ella. Los .pos
+    que exportaba DPI hasta la 2.7 dejaban los puntos como se midieron y DPI
+    los leía de la médula a la corteza: se siguen leyendo igual.
     """
     dpi, anio, imagen, medula_mm = float(dpi_defecto), None, None, None
     mm: list[tuple[float, float]] = []
     saltos: list[bool] = []
+    dpi_viejo = marca_dpi = False
     with open(ruta, "r", encoding="utf-8", errors="replace") as f:
         for linea in f:
             ln = linea.strip()
@@ -192,6 +207,10 @@ def parsear_pos(ruta: str, dpi_defecto: float = 2400.0):
                 if m:
                     medula_mm = (float(m.group(1)), float(m.group(2)))
             elif ln.startswith("#") or ln.startswith("SCALE") or ln.startswith("DATED"):
+                if _CABECERA_POS_DPI_VIEJA in ln:
+                    dpi_viejo = True
+                elif ln.startswith(MARCA_POS_DPI):
+                    marca_dpi = True
                 continue
             else:
                 for i, token in enumerate(ln.split()):
@@ -207,66 +226,96 @@ def parsear_pos(ruta: str, dpi_defecto: float = 2400.0):
     k = dpi / 25.4 if dpi > 0 else 1.0
     coords = [(x * k, y * k) for x, y in mm]
     medula = (medula_mm[0] * k, medula_mm[1] * k) if medula_mm else None
-    return dpi, anio, coords, saltos, medula, imagen
+    if medula is not None and len(coords) >= 2:
+        dir_idx = 0 if math.dist(coords[0], medula) < math.dist(coords[-1], medula) else 1
+    elif dpi_viejo and not marca_dpi:
+        dir_idx = 0
+    else:
+        dir_idx = 1
+    return dict(dpi=dpi, anio=anio, coords=coords, saltos=saltos,
+                medula=medula, imagen=imagen, dir_idx=dir_idx)
 
 
 def radios_de_pos(ruta_pos: str):
-    """El radio de un .pos de CooRecorder, como `radios_de_json`.
-
-    CooRecorder guarda los límites de la corteza hacia la médula; si el
-    archivo trae la posición de la médula (CooRecorder 7.8 o más nuevo),
-    el sentido sale de ella.
-    """
-    dpi, _anio, coords, saltos, medula, _img = parsear_pos(ruta_pos)
-    dir_idx = 1
-    if medula is not None and len(coords) >= 2:
-        d0 = math.dist(coords[0], medula)
-        d1 = math.dist(coords[-1], medula)
-        dir_idx = 0 if d0 < d1 else 1
+    """El radio de un .pos de CooRecorder, como `radios_de_json`:
+    ([radio], pixeles_por_mm)."""
+    d = parsear_pos(ruta_pos)
     nombre = os.path.splitext(os.path.basename(ruta_pos))[0]
-    radio = dict(nombre=f"{nombre} (CooRecorder)", coords=coords,
-                 es_salto=saltos, dir_idx=dir_idx)
-    return ([radio] if len(coords) >= 2 else []), dpi / 25.4
+    radio = dict(nombre=f"{nombre} (CooRecorder)", coords=d["coords"],
+                 es_salto=d["saltos"], dir_idx=d["dir_idx"])
+    return ([radio] if len(d["coords"]) >= 2 else []), d["dpi"] / 25.4
 
 
-def _mismo_nombre(carpeta: str, base: str, extensiones) -> str | None:
+def _imagen_nombrada(ruta_pos: str) -> str | None:
+    """El nombre de archivo de #Imagefile, leyendo solo la cabecera."""
     try:
-        nombres = os.listdir(carpeta)
+        with open(ruta_pos, "r", encoding="utf-8", errors="replace") as f:
+            for _ in range(60):
+                ln = f.readline()
+                if not ln:
+                    break
+                ln = ln.strip()
+                if ln.startswith("#Imagefile"):
+                    n = ln[len("#Imagefile"):].strip()
+                    return n.replace("\\", "/").split("/")[-1] or None
+                if ln and not ln.startswith("#") and not ln.startswith("SCALE"):
+                    break
     except OSError:
-        return None
-    for n in sorted(nombres):
-        b, e = os.path.splitext(n)
-        if b == base and e.lower() in extensiones:
-            return os.path.join(carpeta, n)
+        pass
     return None
 
 
-def pos_de_imagen(ruta_imagen: str) -> str | None:
-    """El .pos de CooRecorder de una imagen: el de igual nombre a su lado."""
-    d, n = os.path.split(os.path.abspath(ruta_imagen))
-    return _mismo_nombre(d, os.path.splitext(n)[0], (".pos",))
+def _indice_pos(carpeta: str) -> dict:
+    """{ruta de imagen: [rutas .pos]} de una carpeta. Un .pos es de la imagen
+    que nombra su #Imagefile, si está en la carpeta, o de la de igual nombre.
+    Una rodela suele tener un .pos por radio (BBL101a.pos, BBL101b.pos), todos
+    de la misma imagen."""
+    try:
+        nombres = sorted(os.listdir(carpeta))
+    except OSError:
+        return {}
+    presentes = set(nombres)
+    por_base = {}
+    for n in nombres:
+        b, e = os.path.splitext(n)
+        if e.lower() in EXT_IMAGEN:
+            por_base.setdefault(b, n)
+    indice: dict[str, list[str]] = {}
+    for n in nombres[:5000]:
+        if not n.lower().endswith(".pos"):
+            continue
+        p = os.path.join(carpeta, n)
+        img = _imagen_nombrada(p)
+        if not (img and img in presentes):
+            img = por_base.get(os.path.splitext(n)[0])
+        if img:
+            indice.setdefault(os.path.join(carpeta, img), []).append(p)
+    return indice
+
+
+def pos_de_imagen(ruta_imagen: str) -> list[str]:
+    """Los .pos de CooRecorder de una imagen (puede tener uno por radio)."""
+    ruta = os.path.abspath(ruta_imagen)
+    return _indice_pos(os.path.dirname(ruta)).get(ruta, [])
+
+
+def imagenes_con_pos(carpeta: str) -> list[str]:
+    return sorted(_indice_pos(os.path.abspath(carpeta)))
 
 
 def imagen_de_pos(ruta_pos: str) -> str | None:
     """La imagen de un .pos: la que nombra #Imagefile, si está en la misma
     carpeta, o la de igual nombre."""
-    d = os.path.dirname(os.path.abspath(ruta_pos))
-    try:
-        nombre = parsear_pos(ruta_pos)[5]
-    except OSError:
-        return None
-    if nombre:
-        nombre = nombre.replace("\\", "/").split("/")[-1]
-        r = os.path.join(d, nombre)
-        if os.path.isfile(r):
-            return r
-    base = os.path.splitext(os.path.basename(ruta_pos))[0]
-    return _mismo_nombre(d, base, EXT_IMAGEN)
+    ruta = os.path.abspath(ruta_pos)
+    for img, ps in _indice_pos(os.path.dirname(ruta)).items():
+        if ruta in ps:
+            return img
+    return None
 
 
 def medidas_de_imagen(ruta_imagen: str):
-    """Radios medidos de una imagen: los de DPI y, si no tiene, los del .pos
-    de CooRecorder que esté a su lado.
+    """Radios medidos de una imagen: los de DPI y, si no tiene, los de los
+    .pos de CooRecorder que la nombran (uno por radio).
 
     Devuelve (radios, pixeles_por_mm, fuente) con fuente "DPI" o
     "CooRecorder", o None si no hay radios con límites.
@@ -279,14 +328,22 @@ def medidas_de_imagen(ruta_imagen: str):
             radios = []
         if any(contar_limites(r) for r in radios):
             return radios, ppm, "DPI"
-    rp = pos_de_imagen(ruta_imagen)
-    if rp:
+    radios, ppm = [], 0.0
+    for rp in pos_de_imagen(ruta_imagen):
         try:
-            radios, ppm = radios_de_pos(rp)
+            rs, p = radios_de_pos(rp)
         except (OSError, ValueError):
-            radios = []
-        if any(contar_limites(r) for r in radios):
-            return radios, ppm, "CooRecorder"
+            continue
+        rs = [r for r in rs if contar_limites(r)]
+        if not rs:
+            continue
+        if not ppm:
+            ppm = p
+        elif abs(p - ppm) > 0.01 * ppm:
+            continue    # otro DPI: sus coordenadas no calzan con las de los demás
+        radios += rs
+    if radios:
+        return radios, ppm, "CooRecorder"
     return None
 
 

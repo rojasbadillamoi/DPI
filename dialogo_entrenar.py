@@ -109,21 +109,17 @@ def _contar_siempre(img, radios, ppm, perfil) -> np.ndarray:
 
 def _medidas_en_carpeta(ruta: str, excluir) -> list[dict]:
     """Las otras imágenes de la carpeta que ya tienen radios medidos, en DPI
-    o en CooRecorder (un .pos de igual nombre al lado)."""
+    o en CooRecorder (sus .pos al lado)."""
     carpeta = os.path.dirname(os.path.abspath(ruta))
     try:
         nombres = sorted(os.listdir(carpeta))
     except OSError:
         return []
     excluir = {os.path.abspath(e) for e in excluir}
-    candidatas = set()
+    candidatas = set(me.imagenes_con_pos(carpeta))
     for n in nombres[:5000]:
         if n.startswith(".") and n.endswith("_dpi.json"):
             candidatas.add(os.path.join(carpeta, n[1:-len("_dpi.json")]))
-        elif n.lower().endswith(".pos"):
-            img = me.imagen_de_pos(os.path.join(carpeta, n))
-            if img:
-                candidatas.add(os.path.abspath(img))
     out = []
     for img in sorted(candidatas):
         if img in excluir or not os.path.isfile(img):
@@ -260,7 +256,7 @@ class DialogoEntrenar(QDialog):
         btn_agregar = QPushButton("＋ Agregar imágenes medidas…")
         btn_agregar.setToolTip(
             "Otras imágenes de la misma especie ya medidas en DPI o en\n"
-            "CooRecorder (su .pos, de igual nombre, al lado de la imagen).\n"
+            "CooRecorder (sus .pos al lado de la imagen).\n"
             "Entre más imágenes, mejor aprende y más honesto es el puntaje.")
         btn_agregar.clicked.connect(self._agregar_imagenes)
         self._btn_quitar = QPushButton("Quitar")
@@ -519,8 +515,8 @@ class DialogoEntrenar(QDialog):
             txt = ""
             if sin_medir:
                 txt += ("No tienen radios con anillos marcados, ni en DPI (su archivo "
-                        "oculto «.nombre_dpi.json») ni en CooRecorder (un .pos de igual "
-                        "nombre al lado):\n  " + "\n  ".join(sin_medir) + "\n\n")
+                        "oculto «.nombre_dpi.json») ni en CooRecorder (un .pos al lado "
+                        "que la nombre o tenga su mismo nombre):\n  " + "\n  ".join(sin_medir) + "\n\n")
             if sin_imagen:
                 txt += ("No se encontró su imagen en la misma carpeta (la que nombra "
                         "el .pos, o una de igual nombre):\n  " + "\n  ".join(sin_imagen))

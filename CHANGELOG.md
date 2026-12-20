@@ -31,10 +31,11 @@ canal que mejor lo muestra cambia con la especie (en sándalo y en
 `🎓 Entrenar`, junto al combo de especie, abre una ventana con los radios de
 la imagen abierta; se pueden sumar otras imágenes medidas, una por una o, con
 un botón, todas las ya medidas de la misma carpeta. Sirven las medidas en DPI
-y las medidas en **CooRecorder**: basta el `.pos` de igual nombre al lado de
-la imagen (o elegir el `.pos`), sin importarlo antes. Se leen de la corteza
-hacia la médula, que es como CooRecorder los guarda (o según la médula, si el
-archivo la trae), con sus saltos. Sobre la
+y las medidas en **CooRecorder**: los `.pos` que están al lado de la imagen y
+la nombran en `#Imagefile` (o tienen su mismo nombre), sin importarlos antes;
+una rodela con un `.pos` por radio entra con todos sus radios. Se leen de la
+corteza hacia la médula, que es como CooRecorder los guarda (o según la
+médula, si el archivo la trae), con sus saltos. Sobre la
 imagen se ve la **franja** que se va a leer (verde en los radios elegidos,
 gris en los otros) y una raya blanca en cada límite marcado. Los saltos y las
 grietas no se leen, y los límites EW/LW no cuentan como límites de anillo.
@@ -73,7 +74,7 @@ El filtro que se propone guardar es el que mejor anduvo con todas las
 imágenes juntas. Proponer el de mejor acierto honesto parecía lo mismo, pero
 con dos o tres imágenes eligió peor: cada imagen con lo aprendido de las otras
 acertó 0,21 en vez de 0,51 en sándalo, 0,90 en vez de 0,93 en alerce y 0,82 en
-vez de 0,85 en el ciprés de Bardas Blancas.
+vez de 0,85 en tres rodelas de ciprés de Bardas Blancas.
 
 El resultado es una tabla de los filtros, del que conviene guardar al que
 menos (acierto F1, encontrados, inventados y error medio), el gráfico de la
@@ -116,13 +117,14 @@ mal, la vista previa tiene `⇄ Invertir sentido`. Probado en los diez casos
 (Dir en los dos sentidos, sin ancla, con ancla al medio, al principio y al
 final, siguiendo y retrocediendo).
 
-**Pruebas.** 105 imágenes medidas de seis especies, revisadas por el autor
-(28 500 límites): lenga (cuatro tarugos de Conguillío escaneados a 2400 dpi;
+**Pruebas.** 133 imágenes medidas de seis especies, revisadas por el autor
+(46 500 límites): lenga (cuatro tarugos de Conguillío escaneados a 2400 dpi;
 una imagen más ancha de Conguillío, COD1; cortes de PUY a 11,8 y 3,8 px/mm, y
 una foto de alta resolución, Skippy), araucaria (66 tarugos de Pehuenco
 medidos en CooRecorder: siete traídos a DPI y 59 leídos de su `.pos`), alerce
 (PNAC), *N. fernandeziana* de dos sitios (QLP y LPA), sándalo y ciprés
-(rodelas de Bardas Blancas, BBL). Quedaron fuera, por decisión del autor,
+(24 rodelas y 7 tarugos de Bardas Blancas, BBL; 28 de ellos medidos en
+CooRecorder, las rodelas con un `.pos` por radio). Quedaron fuera, por decisión del autor,
 las imágenes de micrótomo, unas rodelas de muy baja resolución y dos
 araucarias. Cada grupo se entrenó y se probó solo consigo mismo. Acierto F1
 de cada imagen con lo aprendido de las otras de su grupo (las 66 araucarias,
@@ -140,7 +142,8 @@ los radios, contra la búsqueda de valles con el perfil por defecto:
 | *N. fernandeziana* · LPA | 2 | 512 | 0,44 | 0,68 | 0,70 | 0,67 | b\* |
 | *N. fernandeziana* · las dos | 9 | 1561 | 0,31 | 0,52 | 0,56 | 0,58 | b\* |
 | Sándalo | 3 | 213 | 0,11 | 0,44 | 0,51 | 0,60 | b\* |
-| Ciprés (BBL) | 3 | 2640 | 0,71 | 0,82 | 0,85 | 0,79 | rojo |
+| Ciprés · rodelas (BBL) | 24 | 18 921 | 0,80 | 0,85 | 0,84 | 0,83 | gris |
+| Ciprés · tarugos (BBL) | 7 | 1671 | 0,70 | 0,90 | 0,89 | 0,88 | gris |
 
 En araucaria la mitad de las imágenes acertó 0,78 o más, y nueve de cada
 diez, 0,64 o más (la peor, 0,55); encontró 72 % de los límites, sobró 18 % de
@@ -148,11 +151,13 @@ lo marcado y el límite quedó a 17 µm del marcado. Ninguna salió al revés:
 leer los `.pos` de la corteza hacia la médula sirvió en los 59.
 
 La misma prueba hecha como se usa DPI, con dos clics y una línea recta
-(`🔍 Auto-detectar` con lo aprendido de las otras imágenes, en 3389 tramos
-rectos de los radios medidos con 17 614 límites, franja de 41 px): lenga de
+(`🔍 Auto-detectar` con lo aprendido de las otras imágenes, en 5560 tramos
+rectos de los radios medidos con 31 457 límites, franja de 41 px): lenga de
 Conguillío 0,16 → 0,68, lenga PUY de 11,8 px/mm 0,14 → 0,54, araucaria
 0,65 → 0,76, alerce 0,84 → 0,89, QLP 0,28 → 0,46, LPA 0,41 → 0,71, sándalo
-0,17 → 0,53, ciprés 0,71 → 0,86. En la lenga PUY de 3,8 px/mm, donde los
+0,17 → 0,53, ciprés en rodelas 0,78 → 0,86 y en tarugos 0,72 → 0,89. En el
+ciprés los anillos se ven bien y en las rodelas los valles ya acertaban casi
+lo mismo. En la lenga PUY de 3,8 px/mm, donde los
 valles ya andaban, lo aprendido quedó un poco abajo (0,62 → 0,59) y la
 ventana lo avisa. Cuando acierta, el límite queda a 14–23 µm del marcado en
 los escaneos de 94,5 px/mm.
@@ -166,23 +171,26 @@ digitalizadas y medidas como las del entrenamiento.
 **Con otra especie, o con otras imágenes, peor que nada.** Lo aprendido con
 todo un grupo se usó en los demás. Lo de lenga en *N. fernandeziana* acertó
 0,01 (valles: 0,26–0,44), y en araucaria, 0,14 (valles: 0,66); lo de
-sándalo, 0,00 en lenga, araucaria y ciprés. Dentro de la lenga tampoco pasa
-siempre: lo de los tarugos de Conguillío acertó 0,59 en Skippy, donde los
+sándalo, 0,00 a 0,02 en lenga, araucaria y ciprés. Tampoco entre tipos de
+muestra: lo de las rodelas de ciprés acertó 0,68 en los tarugos de ciprés
+(lo de los mismos tarugos, 0,89), y lo de los tarugos, 0,63 en las rodelas
+(lo de las rodelas, 0,84). Dentro de la lenga tampoco pasa siempre: lo de los tarugos de Conguillío acertó 0,59 en Skippy, donde los
 valles aciertan 0,83, y lo de las imágenes de PUY no encontró casi nada en
-los tarugos (0,00 y 0,06). Entre las dos series de *N. fernandeziana*, en cambio, sirve: lo de
-QLP acertó 0,67 en LPA, casi lo mismo que lo de LPA (0,72). Por eso la vista
+los tarugos (0,00 y 0,06). Entre las dos series de *N. fernandeziana*, en
+cambio, sirve: lo de QLP acertó 0,67 en LPA, casi lo mismo que lo de LPA (0,72). Por eso la vista
 previa recuerda de qué especie es lo aprendido y avisa si la resolución es
 muy distinta.
 
 **Cuántas imágenes.** Entrenando con k imágenes al azar y probando en las
 demás (ocho repeticiones por cada k): en araucaria, con una imagen acertó
 0,70 en las otras (entre 0,60 y 0,75 según cuál), con dos 0,75, y con 16 o
-32, 0,77. En los grupos chicos, una sola imagen anduvo mucho peor y muy
-distinto según cuál fuera (lenga PUY de 3,8 px/mm: 0,11–0,45, media 0,30;
-*N. fernandeziana*: 0,35–0,53; ciprés: 0,60–0,90); con dos a cuatro ya se
-acercó a lo que se logra con todas (lenga PUY de 3,8 px/mm 0,60 con dos y
-0,65 con cuatro; *N. fernandeziana* 0,53 con tres y 0,56 con seis; ciprés 0,88
-con dos).
+32, 0,77; en las rodelas de ciprés, con una 0,81 (0,76–0,84) y con 16, 0,85;
+en los tarugos de ciprés, con una 0,85 (0,77–0,90) y con cuatro 0,91. En los
+grupos chicos, una sola imagen anduvo mucho peor y muy distinto según cuál
+fuera (lenga PUY de 3,8 px/mm: 0,11–0,45, media 0,30; *N. fernandeziana*:
+0,35–0,53); con dos a cuatro ya se acercó a lo que se logra con todas (lenga
+PUY de 3,8 px/mm 0,60 con dos y 0,65 con cuatro; *N. fernandeziana* 0,53 con
+tres y 0,56 con seis).
 
 La ronda de pruebas encontró dos errores del entrenamiento antes de
 publicarlo. Con imágenes de 32 767 px o más por lado (tres araucarias de
@@ -201,7 +209,9 @@ clics (4 de 4 límites, 2 inventados; al revés, 0 de 4; con valles, 0 de 4 y
 botón de la carpeta, el método de siempre al lado y los avisos; el ⚙ de una
 especie entrenada; abrir una araucaria medida solo en CooRecorder, sumar con
 el botón de la carpeta las otras dos de su carpeta y entrenar (verde, 0,90;
-valles, 0,71), y lo mismo con las 66 araucarias: el botón ofreció las otras
+valles, 0,71); una rodela de ciprés con un `.pos` por radio (BBL102a y
+BBL102b) entra con sus dos radios, y el botón de la carpeta suma la otra
+rodela con los suyos; y lo mismo con las 66 araucarias: el botón ofreció las otras
 65, y leerlas y entrenar tardó 3 min 35 s con 1,1 GB de memoria como máximo
 (azul, 0,77; valles, 0,68). Entrenar tarda de 1 s a unos 4 min, según
 cuántas imágenes y límites, y se puede cancelar. El importador de `.pos` de DPI usa ahora el mismo
@@ -236,6 +246,29 @@ escaneo de 20 880 × 25 536 px eran 4,3 GB cada vez, lo que en un computador de
 banda (0,1 MB en ese escaneo). El perfil sale idéntico: comparado con el de
 antes en 8000 líneas al azar, dentro y fuera de la imagen, en los cinco
 canales y cuatro anchos de banda.
+
+## 0.3 `.pos` de CooRecorder: el sentido al cargar y al exportar **[error]**
+
+CooRecorder guarda los puntos de la corteza hacia la médula, y así los leen
+CooRecorder y dplR (`read.pos`). DPI no lo tomaba en cuenta:
+
+- `📥 Cargar .pos` dejaba siempre **Dir** en Médula→Corteza, así que los años
+  quedaban al revés (el primer anillo, el de la corteza, con el año de la
+  médula) hasta cambiar Dir a mano. Ahora deja Corteza→Médula, o lo que diga
+  la médula si el archivo la trae (CooRecorder 7.8 o más nuevo).
+- `💾 Exp` en `.pos` escribía los puntos en el orden en que se midieron: un
+  radio medido desde la médula salía al revés para CooRecorder y dplR. Ahora
+  se escribe de la corteza hacia la médula, dando vuelta el radio con sus
+  saltos, y con una línea `#C DPI: puntos de la corteza a la medula`.
+
+Los `.pos` que exportaba DPI hasta la 2.7 no traen esa línea y se siguen
+cargando como antes. Probado: PEH006A.pos (CooRecorder) cargado en DPI queda
+con Dir en Corteza→Médula y sus 370 anillos con el mismo año y el mismo ancho
+que la medición del autor, que había corregido Dir a mano; exportar y volver
+a cargar un radio medido desde la corteza y otro desde la médula da los
+mismos 370 anchos y años; en 400 radios al azar con saltos, medidos desde la
+médula, los tramos y los anchos vuelven iguales (diferencia máxima 0,11 µm,
+por los cuatro decimales en mm del `.pos`).
 
 ---
 
