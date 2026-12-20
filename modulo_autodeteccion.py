@@ -97,6 +97,23 @@ def modelo_activo(perfil: dict) -> dict | None:
     return None
 
 
+def aviso_resolucion(modelo: dict, pixeles_por_mm: float) -> str:
+    """Aviso si la imagen tiene una resolución muy distinta de las imágenes
+    con que se aprendió. En las pruebas, lo aprendido en imágenes de ~4 px/mm
+    no encontró nada en escaneos de 94,5 px/mm, aunque la firma se lleve a
+    la escala de la imagen."""
+    paso = float((modelo or {}).get("paso_mm") or 0)
+    if paso <= 0 or not pixeles_por_mm or pixeles_por_mm <= 0:
+        return ""
+    ppm_modelo = 1.0 / paso
+    r = pixeles_por_mm / ppm_modelo
+    if 0.5 <= r <= 2.0:
+        return ""
+    return (f"Lo aprendido viene de imágenes de {ppm_modelo:.1f} px/mm y esta tiene "
+            f"{pixeles_por_mm:.1f} px/mm. Con resoluciones tan distintas suele no "
+            "servir: entrena la especie con imágenes de esta resolución.")
+
+
 def _leer(ruta: str) -> dict:
     try:
         with open(ruta, "r", encoding="utf-8") as f:
@@ -159,23 +176,35 @@ def extraer_perfil(
     """
     h, w = imagen_bgr.shape[:2]
 
-    # Canal de imagen
-    if canal == "gray":
-        img = cv2.cvtColor(imagen_bgr, cv2.COLOR_BGR2GRAY).astype(float)
-    elif canal == "red":
-        img = imagen_bgr[:, :, 2].astype(float)
-    elif canal == "green":
-        img = imagen_bgr[:, :, 1].astype(float)
-    elif canal == "blue":
-        img = imagen_bgr[:, :, 0].astype(float)
-    else:
-        img = cv2.cvtColor(imagen_bgr, cv2.COLOR_BGR2GRAY).astype(float)
-
     x0, y0 = p_inicio
     x1, y1 = p_fin
     longitud = math.hypot(x1 - x0, y1 - y0)
     if longitud < 2:
         return np.array([]), np.array([])
+
+    # Solo el recorte que cubre la línea y su banda. Antes se convertía la
+    # imagen entera a números de 8 bytes en cada autodetección: en un
+    # escaneo de 20 000 × 25 000 px eran 4,3 GB para leer unos milímetros.
+    m = int(banda_px) + 2
+    cx0 = max(0, int(math.floor(min(x0, x1))) - m)
+    cy0 = max(0, int(math.floor(min(y0, y1))) - m)
+    cx1 = min(w, int(math.ceil(max(x0, x1))) + m + 1)
+    cy1 = min(h, int(math.ceil(max(y0, y1))) + m + 1)
+    if cx1 <= cx0 or cy1 <= cy0:
+        return np.array([]), np.array([])
+    recorte = imagen_bgr[cy0:cy1, cx0:cx1]
+
+    # Canal de imagen
+    if canal == "gray":
+        img = cv2.cvtColor(recorte, cv2.COLOR_BGR2GRAY).astype(float)
+    elif canal == "red":
+        img = recorte[:, :, 2].astype(float)
+    elif canal == "green":
+        img = recorte[:, :, 1].astype(float)
+    elif canal == "blue":
+        img = recorte[:, :, 0].astype(float)
+    else:
+        img = cv2.cvtColor(recorte, cv2.COLOR_BGR2GRAY).astype(float)
 
     n_muestras = int(longitud)
     # Vector unitario a lo largo del radio
@@ -194,8 +223,8 @@ def extraer_perfil(
         ys = y0 + distancias * uy + offset * py_v
         # Solo píxeles dentro de la imagen
         mask = (xs >= 0) & (xs < w - 1) & (ys >= 0) & (ys < h - 1)
-        xi = xs[mask].astype(int)
-        yi = ys[mask].astype(int)
+        xi = xs[mask].astype(int) - cx0
+        yi = ys[mask].astype(int) - cy0
         intensidades[mask] += img[yi, xi]
         conteo[mask] += 1
 
@@ -626,12 +655,23 @@ class DialogoPreviewEntrenado(QDialog):
         self._filtro = nombre_filtro(modelo.get("canal", "gris"))
 
         lay = QVBoxLayout(self)
+        n_img = int(modelo.get("n_imagenes", 0) or 0)
         info = QLabel(
             f"Filtro <b>{self._filtro}</b> · aprendido con "
-            f"{modelo.get('n_limites', 0)} límites ({modelo.get('fecha', '')}). "
-            "Hay un límite en cada máximo de parecido que pasa el umbral.")
+            f"{modelo.get('n_limites', 0)} límites"
+            + (f" de {n_img} imagen{'es' if n_img != 1 else ''}" if n_img else "")
+            + f" ({modelo.get('fecha', '')}). "
+            "Hay un límite en cada máximo de parecido que pasa el umbral. "
+            f"<span style='color:gray'>Sirve para «{especie}»: en otra especie puede "
+            "acertar menos que el método de siempre.</span>")
         info.setWordWrap(True)
         lay.addWidget(info)
+        aviso = aviso_resolucion(modelo, self._ppm if pixeles_por_mm else 0.0)
+        if aviso:
+            lbl = QLabel(f"⚠ {aviso}")
+            lbl.setWordWrap(True)
+            lbl.setStyleSheet("color: #ffa500;")
+            lay.addWidget(lbl)
 
         self._plot_perfil = pg.PlotWidget(title=f"{self._filtro} a lo largo de la línea")
         _gr.aplicar_a_pyqtgraph(self._plot_perfil)

@@ -173,11 +173,20 @@ def _muestrear(img_bgr: np.ndarray, vert: np.ndarray, banda: int):
     mx = (px[:, None] + off[None, :] * nx[:, None]).astype(np.float32)
     my = (py[:, None] + off[None, :] * ny[:, None]).astype(np.float32)
     out = np.empty(mx.shape + (3,), np.float32)
-    # cv2.remap no acepta mapas de más de 32767 filas
-    for a in range(0, len(s), 30000):
-        out[a:a + 30000] = cv2.remap(
-            img_bgr, mx[a:a + 30000], my[a:a + 30000], cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_REPLICATE)
+    # cv2.remap no acepta imágenes ni mapas de 32767 px o más por lado (hay
+    # tarugos escaneados de 33 000 px de alto): se muestrea por trozos de la
+    # poligonal, cada uno con el recorte de la imagen que lo cubre.
+    alto, ancho = img_bgr.shape[:2]
+    trozo = 16000
+    for a in range(0, len(s), trozo):
+        bx, by = mx[a:a + trozo], my[a:a + trozo]
+        x0 = min(max(0, int(math.floor(float(bx.min()))) - 2), ancho - 1)
+        y0 = min(max(0, int(math.floor(float(by.min()))) - 2), alto - 1)
+        x1 = max(min(ancho, int(math.ceil(float(bx.max()))) + 3), x0 + 1)
+        y1 = max(min(alto, int(math.ceil(float(by.max()))) + 3), y0 + 1)
+        out[a:a + trozo] = cv2.remap(
+            img_bgr[y0:y1, x0:x1], bx - np.float32(x0), by - np.float32(y0),
+            cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return out, acum
 
 
@@ -442,6 +451,23 @@ def _grupos_validacion(piezas):
     return None, ""
 
 
+# Con más imágenes que esto se juntan en este número de grupos de prueba (de
+# imágenes enteras): la prueba honesta cuesta como entrenar una vez por grupo.
+MAX_PLIEGUES = 6
+
+
+def _juntar_pliegues(piezas, pliegues, k):
+    """Junta los grupos de prueba en k, repartiendo los límites parejo; cada
+    grupo original (una imagen, un radio) queda entero en uno solo."""
+    peso = [sum(len(piezas[i]["limites"]) for i in p) for p in pliegues]
+    nuevos, carga = [[] for _ in range(k)], [0] * k
+    for g in sorted(range(len(pliegues)), key=lambda g: -peso[g]):
+        d = carga.index(min(carga))
+        nuevos[d] += pliegues[g]
+        carga[d] += peso[g]
+    return [sorted(p) for p in nuevos if p]
+
+
 def _partir_pieza(pieza, partes=3):
     """Corta una pieza larga en trozos por los límites (para validar cuando
     hay un solo tramo)."""
@@ -543,20 +569,39 @@ def entrenar(piezas, banda: int, progreso=None, cancelado=None,
     progreso(fraccion, texto) y cancelado() son opcionales, para el diálogo.
 
     Devuelve un dict con:
-      ranking  — un renglón por filtro, del mejor al peor: canal, f1,
-                 encontrados (fracción de los marcados), falsos (fracción de
-                 los detectados), error_mm, semiancho_mm, umbral, peso
+      ranking  — un renglón por filtro, del que conviene guardar al que
+                 menos: canal, f1 (la prueba honesta), f1_datos (con todas
+                 las imágenes juntas: con eso se ordena), encontrados
+                 (fracción de los marcados), falsos (fracción de los
+                 detectados), error_mm, semiancho_mm, umbral, peso
       validacion — "imagen", "radio", "tramo" o "" (sin validación: el
                  puntaje se midió sobre los mismos datos con que aprendió)
       n_limites, n_radios, n_imagenes, paso_mm
 
     El puntaje de cada renglón es el de una prueba honesta: cada grupo (una
-    imagen, un radio o un trozo) se busca con la firma aprendida sin él, y
-    con el semiancho, el peso y el umbral que mejor anduvieron en los
-    *otros* grupos. Elegirlos mirando también el grupo que se prueba daba
-    entre 0,01 y 0,11 más de lo que después se conseguía en una imagen
-    nueva. Lo que se guarda (semiancho, peso, umbral) se elige con todos
-    los grupos juntos, que es lo mejor que se sabe para una imagen nueva.
+    imagen, un radio o un trozo; con más de MAX_PLIEGUES imágenes, grupos de
+    imágenes enteras) se busca con la firma aprendida sin él, y con el
+    semiancho, el peso y el umbral que mejor anduvieron en los *otros*
+    grupos, medidos ellos también con firmas aprendidas sin el grupo que se
+    prueba. Es lo que pasaría con una imagen nueva. Cada atajo se notó:
+    elegir mirando también el grupo que se prueba daba hasta 0,11 de más,
+    y elegir en los otros grupos con firmas que sí lo habían visto, hasta
+    0,23 de más (lenga de Conguillío: 0,61 en vez de 0,38). Lo que se
+    guarda (semiancho, peso, umbral) se elige con todos los grupos juntos,
+    que es lo mejor que se sabe para una imagen nueva.
+
+    El orden de la tabla (qué filtro se guarda) sale de f1_datos: cada
+    grupo buscado con la firma aprendida sin él, y semiancho, peso y umbral
+    elegidos con todos los grupos juntos. Ordenar por la prueba honesta
+    eligió peor: con dos o tres imágenes, cada imagen con lo aprendido de
+    las otras acertó 0,21 en vez de 0,51 en sándalo, 0,90 en vez de 0,93 en
+    alerce y 0,82 en vez de 0,85 en las rodelas de Bardas Blancas (la
+    prueba honesta usa menos datos para elegir y es más ruidosa); en el
+    resto, lo mismo.
+
+    f1_eligiendo_filtro: la prueba honesta de todo el procedimiento,
+    eligiendo también el filtro así, sin mirar el grupo que se prueba. Es
+    lo que cabe esperar en una imagen nueva si se guarda el primero.
     """
     canales = canales or [c for c, _ in CANALES]
     piezas = [p for p in piezas if len(p["limites"])]
@@ -578,30 +623,51 @@ def entrenar(piezas, banda: int, progreso=None, cancelado=None,
         modo = "tramo" if grupos else ""
 
     hs = sorted({max(2, int(round(s / paso_mm))) for s in semianchos_mm})
-    combos = [(c, h, w) for c in canales for h in hs for w in pesos]
-    total = len(combos)
+    combos = [(h, w) for h in hs for w in pesos]
+    total = len(canales) * len(hs)
     pliegues = grupos if grupos else [list(range(len(piezas)))]
+    if grupos and len(pliegues) > MAX_PLIEGUES:
+        pliegues = _juntar_pliegues(piezas, pliegues, MAX_PLIEGUES)
+    G = len(pliegues)
     nu = len(UMBRALES)
-    # Por combinación: aciertos, falsos y no encontrados, y suma y número de
-    # errores, para cada grupo de prueba y cada umbral.
-    conteos = {c: (np.zeros((len(pliegues), nu, 3)), np.zeros((len(pliegues), nu, 2)))
-               for c in combos}
-    # Lo que no depende del filtro: qué piezas aprenden en cada pliegue y la
-    # separación mínima entre límites.
-    entrena_en = []
-    for prueba_idx in pliegues:
-        excl = set(prueba_idx) if grupos else set()
-        idx = [i for i in range(len(piezas)) if i not in excl]
-        entrena_en.append((idx, _dist_min([piezas[i] for i in idx])))
+    # Qué piezas aprenden en cada caso y la separación mínima entre límites:
+    #   sin_g[g]     sin el pliegue g (para probar en g);
+    #   sin_gj[g][j] sin g ni j (para probar en j cuando se elige qué usar en
+    #                g). Con solo dos pliegues no queda nada: se aprende sin g.
+    def _sin(excl):
+        idx = [i for f, p in enumerate(pliegues) if f not in excl for i in p]
+        return idx, _dist_min([piezas[i] for i in idx])
+    if grupos:
+        sin_g = [_sin({g}) for g in range(G)]
+        sin_gj = [[(_sin({g, j}) if G > 2 else sin_g[g]) if j != g else None
+                   for j in range(G)] for g in range(G)]
+    else:
+        sin_g = [_sin(set())]
+        sin_gj = [[None]]
+
+    def _f1s(A):          # A: (..., 3) → F1 en cada posición
+        tp, fp, fn = A[..., 0], A[..., 1], A[..., 2]
+        return np.where(tp > 0, 2 * tp / np.maximum(1, 2 * tp + fp + fn), 0.0)
+
+    ranking = []
+    mejor_por_pliegue = []     # por filtro: (F1 al elegir, conteos de la prueba) en cada pliegue
     n = 0
     for canal in canales:
-        for h in hs:
+        # Para cada (semiancho, peso), cada pliegue g y cada umbral:
+        #   C[g]   aciertos, falsos y no encontrados de g, buscado con la firma
+        #          aprendida sin g (la prueba); E[g] suma y número de errores;
+        #   I[g,j] lo mismo en j ≠ g con la firma aprendida sin g ni j, para
+        #          elegir semiancho, peso y umbral para g sin mirar g.
+        C = np.zeros((len(combos), G, nu, 3))
+        E = np.zeros((len(combos), G, nu, 2))
+        I = np.zeros((len(combos), G, G, nu, 3))
+        for ih, h in enumerate(hs):
             if cancelado and cancelado():
                 raise Cancelado()
             if progreso:
                 progreso(n / total, f"Probando {nombre_filtro(canal)}…")
-            n += len(pesos)
-            # Ventanas y desviaciones de cada pieza, una vez: cada pliegue
+            n += 1
+            # Ventanas y desviaciones de cada pieza, una vez: cada caso
             # aprende sumando las de sus piezas.
             sumas, cuantas, sds = [], [], []
             for pz in piezas:
@@ -609,66 +675,74 @@ def entrenar(piezas, banda: int, progreso=None, cancelado=None,
                 sumas.append(w.sum(axis=0))
                 cuantas.append(len(w))
                 sds.append(_sd_en_limites(pz["perfiles"][canal], pz["limites"], h))
-            for g, prueba_idx in enumerate(pliegues):
-                idx, dmin = entrena_en[g]
+
+            def _probar(entren, prueba_idx, destino):
+                idx, dmin = entren
+                if not idx:
+                    return
                 firma = _firma_de(np.sum([sumas[i] for i in idx], axis=0),
                                   sum(cuantas[i] for i in idx),
                                   np.concatenate([sds[i] for i in idx]))
                 if firma is None:
-                    continue
+                    return
                 for i in prueba_idx:
                     pz = piezas[i]
                     par, sd = correlacion(pz["perfiles"][canal], firma["firma"])
-                    for peso in pesos:
+                    for iw, peso in enumerate(pesos):
                         punt = par * np.minimum(1.0, sd / (peso * firma["contraste"])) if peso > 0 else par
-                        r = _conteos(pz, punt, h, dmin, UMBRALES)
-                        C, E = conteos[(canal, h, peso)]
-                        C[g] += r[:, :3]
-                        E[g] += r[:, 3:]
+                        destino(ih * len(pesos) + iw, _conteos(pz, punt, h, dmin, UMBRALES))
 
-    def _f1s(A):          # A: (..., 3) → F1 en cada posición
-        tp, fp, fn = A[..., 0], A[..., 1], A[..., 2]
-        return np.where(tp > 0, 2 * tp / np.maximum(1, 2 * tp + fp + fn), 0.0)
+            for g, prueba_idx in enumerate(pliegues):
+                def _a_C(c, r, g=g):
+                    C[c, g] += r[:, :3]
+                    E[c, g] += r[:, 3:]
+                _probar(sin_g[g], prueba_idx, _a_C)
+                if G > 1:
+                    for j in range(G):
+                        if j == g:
+                            continue
+                        def _a_I(c, r, g=g, j=j):
+                            I[c, g, j] += r[:, :3]
+                        _probar(sin_gj[g][j], pliegues[j], _a_I)
 
-    ranking = []
-    for canal in canales:
-        mios = [c for c in combos if c[0] == canal]
-        if not mios:
-            continue
-        Cs = np.stack([conteos[c][0] for c in mios])      # (combos, grupos, umbrales, 3)
-        Es = np.stack([conteos[c][1] for c in mios])
-        # Lo que se guarda: lo mejor con todos los grupos juntos.
-        F = _f1s(Cs.sum(1))
-        j, k = np.unravel_index(int(np.argmax(F)), F.shape)
-        _, h, peso = mios[j]
-        # La prueba honesta: cada grupo, con lo mejor de los otros.
-        tot, err, elegidos = np.zeros(3), np.zeros(2), []
-        for g in range(len(pliegues)):
-            if len(pliegues) > 1:
-                Fo = _f1s(Cs.sum(1) - Cs[:, g])
-            else:
-                Fo = F
+        # Lo que se guarda: lo mejor con todos los pliegues juntos.
+        F = _f1s(C.sum(1))
+        jj, k = np.unravel_index(int(np.argmax(F)), F.shape)
+        h, peso = combos[jj]
+        # La prueba honesta: cada pliegue con lo que mejor anduvo en los
+        # otros, aprendiendo también sin él.
+        tot, err, elegidos, mejores = np.zeros(3), np.zeros(2), [], []
+        for g in range(G):
+            Fo = _f1s(I[:, g].sum(1)) if G > 1 else F
             jg, kg = np.unravel_index(int(np.argmax(Fo)), Fo.shape)
-            tot += Cs[jg, g, kg]
-            err += Es[jg, g, kg]
-            elegidos.append(dict(h=int(mios[jg][1]), peso=float(mios[jg][2]),
+            tot += C[jg, g, kg]
+            err += E[jg, g, kg]
+            elegidos.append(dict(h=int(combos[jg][0]), peso=float(combos[jg][1]),
                                  umbral=float(UMBRALES[kg])))
+            mejores.append((float(Fo[jg, kg]), C[jg, g, kg].copy()))
+        mejor_por_pliegue.append(mejores)
         tp, fp, fn = tot
         ranking.append(dict(
             canal=canal, h=int(h), semiancho_mm=h * paso_mm, peso=float(peso),
             umbral=float(UMBRALES[k]), f1=float(f1(tp, fp, fn)),
-            f1_datos=float(F[j, k]),
+            f1_datos=float(F[jj, k]),
             encontrados=float(tp / max(1, tp + fn)),
             falsos=float(fp / max(1, tp + fp)),
             error_mm=float(err[0] / err[1] * paso_mm) if err[1] else float("nan"),
             aciertos=int(tp), n_falsos=int(fp), no_encontrados=int(fn),
             pliegues=elegidos))
-    ranking.sort(key=lambda r: -r["f1"])
+    # Eligiendo también el filtro sin mirar el pliegue que se prueba: lo que
+    # cabe esperar en una imagen nueva si se guarda el primero de la tabla.
+    tot = np.zeros(3)
+    for g in range(G):
+        tot += max((m[g] for m in mejor_por_pliegue), key=lambda x: x[0])[1]
+    ranking.sort(key=lambda r: (-r["f1_datos"], -r["f1"]))
     if progreso:
         progreso(1.0, "Listo.")
     return dict(
-        ranking=ranking, piezas=piezas, paso_mm=paso_mm, banda=int(banda),
-        validacion=modo, n_limites=n_lim,
+        ranking=ranking, piezas=piezas, pliegues=pliegues, paso_mm=paso_mm,
+        banda=int(banda), validacion=modo, n_limites=n_lim,
+        f1_eligiendo_filtro=float(f1(*tot)) if grupos else float("nan"),
         n_radios=len({(p["imagen"], p["radio"].split("·")[0]) for p in piezas}),
         n_imagenes=len({p["imagen"] for p in piezas}),
         dist_min_mm=_dist_min(piezas) * paso_mm)
@@ -827,7 +901,7 @@ def detecciones_validadas(res: dict, renglon: dict):
     """
     piezas = res["piezas"]
     grupos, _ = _grupos_validacion(piezas)
-    pliegues = grupos if grupos else [list(range(len(piezas)))]
+    pliegues = res.get("pliegues") or (grupos if grupos else [list(range(len(piezas)))])
     canal = renglon["canal"]
     elegidos = renglon.get("pliegues") or []
     out = [None] * len(piezas)

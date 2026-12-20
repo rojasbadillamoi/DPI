@@ -88,20 +88,65 @@ class _Vista(QGraphicsView):
 # Trabajo en segundo plano
 # =============================================================================
 
+def _contar_siempre(img, radios, ppm, perfil) -> np.ndarray:
+    """Aciertos, falsos y no encontrados de la autodetección de siempre (la
+    búsqueda de valles, con el perfil de la especie) a lo largo de los mismos
+    radios: para saber si lo aprendido de verdad la mejora."""
+    import modulo_autodeteccion as ma
+    canal = {"gray": "gris", "red": "rojo", "green": "verde",
+             "blue": "azul"}.get(perfil.get("canal", "gray"), "gris")
+    acc = np.zeros(3)
+    for pz in me.piezas_de_imagen(img, radios, ppm, int(perfil.get("banda_px", 5)),
+                                  canales=[canal]):
+        p = pz["perfiles"][canal]
+        det = np.asarray(ma.detectar_limites(np.arange(len(p), dtype=float), p, perfil), float)
+        lim, h = pz["limites"], 3
+        det = det[(det > h) & (det < len(p) - h)]
+        m = (lim > h) & (lim < len(p) - h)
+        acc += me.emparejar(det, lim[m], me.tolerancias(lim, ppm)[m])[:3]
+    return acc
+
+
+def _medidas_en_carpeta(ruta: str, excluir) -> list[dict]:
+    """Las otras imágenes de la carpeta que ya tienen radios medidos en DPI."""
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    try:
+        nombres = sorted(os.listdir(carpeta))
+    except OSError:
+        return []
+    excluir = {os.path.abspath(e) for e in excluir}
+    out = []
+    for n in nombres[:5000]:
+        if not (n.startswith(".") and n.endswith("_dpi.json")):
+            continue
+        img = os.path.join(carpeta, n[1:-len("_dpi.json")])
+        if img in excluir or not os.path.isfile(img):
+            continue
+        try:
+            radios, ppm = me.radios_de_json(os.path.join(carpeta, n))
+        except Exception:
+            continue
+        if any(me.contar_limites(r) for r in radios):
+            out.append(dict(ruta=img, radios=radios, ppm=ppm))
+    return out
+
+
 class _Trabajo(QObject):
     progreso = pyqtSignal(float, str)
     listo = pyqtSignal(object)
     fallo = pyqtSignal(str)
 
-    def __init__(self, tareas, banda, cancelar: threading.Event):
+    def __init__(self, tareas, banda, cancelar: threading.Event, perfil_siempre=None):
         super().__init__()
         self._tareas = tareas
         self._banda = banda
         self._cancelar = cancelar
+        self._perfil_siempre = perfil_siempre
 
     def run(self):
         try:
             piezas = []
+            siempre = np.zeros(3)
             n = len(self._tareas)
             for i, t in enumerate(self._tareas):
                 if self._cancelar.is_set():
@@ -112,11 +157,15 @@ class _Trabajo(QObject):
                     raise RuntimeError(f"No se pudo abrir {t['ruta']}")
                 piezas += me.piezas_de_imagen(img, t["radios"], t["ppm"], self._banda,
                                               imagen=t["ruta"])
+                if self._perfil_siempre is not None:
+                    siempre += _contar_siempre(img, t["radios"], t["ppm"], self._perfil_siempre)
                 del img
             res = me.entrenar(
                 piezas, self._banda,
                 progreso=lambda f, txt: self.progreso.emit(0.25 + 0.75 * f, txt),
                 cancelado=self._cancelar.is_set)
+            if self._perfil_siempre is not None:
+                res["siempre"] = siempre
             self.listo.emit(res)
         except me.Cancelado:
             self.fallo.emit("")
@@ -213,6 +262,16 @@ class DialogoEntrenar(QDialog):
         fila.addWidget(btn_agregar, 1)
         fila.addWidget(self._btn_quitar)
         l_rad.addLayout(fila)
+        self._en_carpeta: list[dict] = []
+        self._btn_carpeta = QPushButton("")
+        self._btn_carpeta.setToolTip(
+            "Agrega de una vez las otras imágenes de la misma carpeta que ya\n"
+            "tienen radios medidos en DPI. Úsalo solo si son de la misma especie\n"
+            "(y del mismo tipo de muestra): lo aprendido en una especie puede\n"
+            "andar peor que el método de siempre en otra.")
+        self._btn_carpeta.clicked.connect(self._agregar_carpeta)
+        self._btn_carpeta.hide()
+        l_rad.addWidget(self._btn_carpeta)
         l_rad.addWidget(_nota(
             "Cuentan los límites de anillo. Los saltos, las grietas y los límites "
             "EW/LW no son límites de anillo y no se usan."))
@@ -299,8 +358,12 @@ class DialogoEntrenar(QDialog):
                 c, QHeaderView.ResizeMode.ResizeToContents)
         self._tabla.setToolTip(
             "Acierto (F1): de 0 a 1, junta lo encontrado y lo inventado.\n"
-            "Se mide en cada imagen con lo aprendido de las otras, como\n"
+            "Se mide en cada imagen con lo aprendido solo de las otras, como\n"
             "pasaría con una imagen nueva.\n"
+            "Orden: primero el que conviene guardar, el que mejor anduvo con\n"
+            "todas las imágenes juntas. Elegir así acertó más en imágenes\n"
+            "nuevas, aunque a veces otro renglón muestre un acierto un poco\n"
+            "más alto.\n"
             "Encontrados: de tus límites, cuántos marcó.\n"
             "Inventados: de lo que marcó, cuánto no era un límite tuyo.\n"
             "Error: distancia media entre su límite y el tuyo, cuando acierta.\n"
@@ -363,6 +426,13 @@ class DialogoEntrenar(QDialog):
 
         if actual is not None:
             self._agregar(actual)
+            self._en_carpeta = _medidas_en_carpeta(actual["ruta"], [actual["ruta"]])
+            if self._en_carpeta:
+                n = len(self._en_carpeta)
+                self._btn_carpeta.setText(
+                    f"＋ Las otras {n} medidas de esta carpeta" if n > 1
+                    else "＋ La otra medida de esta carpeta")
+                self._btn_carpeta.show()
         self._cambio_especie(self._combo.currentText())
         self._actualizar_resumen()
         if self._imagenes:
@@ -433,6 +503,13 @@ class DialogoEntrenar(QDialog):
             if sin_radios:
                 txt += "No tienen radios con anillos marcados:\n  " + "\n  ".join(sin_radios)
             QMessageBox.information(self, "Algunas imágenes no se agregaron", txt.strip())
+        if nuevas:
+            self._invalidar()
+            self._actualizar_resumen()
+
+    def _agregar_carpeta(self):
+        nuevas = sum(self._agregar(d) for d in self._en_carpeta)
+        self._btn_carpeta.hide()
         if nuevas:
             self._invalidar()
             self._actualizar_resumen()
@@ -548,9 +625,10 @@ class DialogoEntrenar(QDialog):
         if 0 < n_lim < me.MIN_LIMITES:
             txt += f"<br><span style='color:#ff4d4d'>Hacen falta al menos {me.MIN_LIMITES}.</span>"
         elif n_img == 1:
-            txt += (f"<br><span style='color:{color_secundario()}; font-size:10px;'>"
-                    "Con una sola imagen el puntaje se mide dejando fuera un radio a la "
-                    "vez; con varias imágenes de la especie, más confiable.</span>")
+            txt += ("<br><span style='color:#ffa500; font-size:10px;'>"
+                    "Con una sola imagen solo se puede probar dentro de esa imagen, y eso "
+                    "no dice cómo andará en otras. Agrega otras imágenes ya medidas de "
+                    "la especie.</span>")
         self._lbl_resumen.setText(txt)
         self._btn_comenzar.setEnabled(n_lim >= me.MIN_LIMITES and self._hilo is None)
 
@@ -722,7 +800,12 @@ class DialogoEntrenar(QDialog):
         self._lbl_prog.show()
         self._btn_cancelar.show()
         self._hilo = QThread(self)
-        self._trabajo = _Trabajo(tareas, self._banda(), self._cancelar)
+        import modulo_autodeteccion as ma
+        perfil = dict(ma.PERFIL_DEFECTO)
+        perfil.update({k: v for k, v in (self._perfiles.get(self.especie) or {}).items()
+                       if k in ma.PERFIL_DEFECTO})
+        self._especie_siempre = self.especie
+        self._trabajo = _Trabajo(tareas, self._banda(), self._cancelar, perfil)
         self._trabajo.moveToThread(self._hilo)
         self._hilo.started.connect(self._trabajo.run)
         self._trabajo.progreso.connect(self._al_progreso)
@@ -801,8 +884,12 @@ class DialogoEntrenar(QDialog):
         res = self._res
         mejor = res["ranking"][0]
         nombre = me.nombre_filtro(r["canal"])
-        como = {"imagen": "en cada imagen, con lo aprendido de las otras (firma, "
-                          "ancho y umbral), como si fuera una imagen nueva",
+        juntas = (res["validacion"] == "imagen"
+                  and len(res.get("pliegues") or []) < res["n_imagenes"])
+        como = {"imagen": ("en cada grupo de imágenes, con lo aprendido solo de las demás"
+                           if juntas else
+                           "en cada imagen, con lo aprendido solo de las otras")
+                          + " (firma, ancho y umbral), como si fuera una imagen nueva",
                 "radio": "en cada radio, con lo aprendido de los otros (firma, "
                          "ancho y umbral), como si fuera un radio nuevo",
                 "tramo": "en cada parte del radio, con lo aprendido del resto",
@@ -821,7 +908,44 @@ class DialogoEntrenar(QDialog):
         txt += (f". Probado {como}. "
                 f"<span style='color:{color_secundario()}'>Lo que mejor ve los límites en "
                 f"esta especie: {me.nombre_filtro(mejor['canal'])}.</span>")
-        if mejor["f1"] < 0.5:
+        esperable = res.get("f1_eligiendo_filtro", float("nan"))
+        if r is mejor and np.isfinite(esperable) and mejor["f1"] - esperable >= 0.03:
+            e_txt = f"{esperable:.2f}".replace(".", ",")
+            m_txt = f"{mejor['f1']:.2f}".replace(".", ",")
+            txt += ("<br>Ojo: este filtro quedó primero justamente por andar mejor en "
+                    "estas imágenes. Contando eso, en una imagen nueva cabe esperar un "
+                    f"acierto (F1) más cerca de {e_txt} que de {m_txt}.")
+        # (las piezas ya vienen a una sola escala: mirar la de cada imagen usada)
+        usadas = {p["imagen"] for p in res["piezas"]}
+        ppms = sorted({float(d.get("ppm") or 0) for d in self._imagenes
+                       if d["ruta"] in usadas and (d.get("ppm") or 0) > 0})
+        if ppms and max(ppms) / min(ppms) > 2:
+            txt += ("<br><span style='color:#ffa500'>Las imágenes tienen resoluciones "
+                    f"muy distintas ({min(ppms):.1f} a {max(ppms):.1f} px/mm). Conviene "
+                    "entrenar con imágenes de la misma resolución que las que vas a "
+                    "medir.</span>")
+        # Lo que se puede esperar de este renglón en una imagen nueva.
+        f_r = min(r["f1"], esperable) if (r is mejor and np.isfinite(esperable)) else r["f1"]
+        sm = res.get("siempre")
+        f_s = None
+        if sm is not None and sm[0] + sm[2] > 0:
+            tp, fp, fn = sm
+            f_s = me.f1(tp, fp, fn)
+            txt += (f"<br>El método de siempre (los valles, con el perfil de "
+                    f"«{getattr(self, '_especie_siempre', self.especie)}») en los mismos "
+                    f"radios: encontró {_pct(tp / max(1, tp + fn))}, sobraba "
+                    f"{_pct(fp / max(1, tp + fp))} (F1 "
+                    + f"{f_s:.2f}".replace(".", ",") + ").")
+        if res["n_imagenes"] == 1:
+            txt += ("<br><span style='color:#ffa500'>Con una sola imagen la prueba es "
+                    "dentro de esa misma imagen y no dice cómo andará en otras: en "
+                    "araucaria, lo aprendido de una sola imagen acertó 0,45 en otra donde "
+                    "el método de siempre acertaba 0,89. Agrega otras imágenes ya medidas "
+                    "de la especie antes de guardar.</span>")
+        if f_s is not None and f_r < f_s + 0.03:
+            txt += ("<br><span style='color:#ffa500'>Lo aprendido con este filtro no mejora "
+                    "al método de siempre en estas imágenes: no conviene guardarlo.</span>")
+        elif min(mejor["f1"], esperable if np.isfinite(esperable) else 1.0) < 0.5:
             txt += ("<br><span style='color:#ffa500'>Acierta poco: los límites de esta "
                     "especie casi no se distinguen en la franja. Prueba otro ancho, "
                     "agrega imágenes, o revisa cada anillo igual que antes.</span>")

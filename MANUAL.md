@@ -244,7 +244,10 @@ que ya mediste.
 1. Abre una imagen ya medida de la especie y pulsa `🎓 Entrenar`.
 2. Elige la **especie que aprende** (o crea una con `＋`) y los radios que se
    usan. Con `＋ Agregar imágenes medidas…` sumas otras imágenes de la misma
-   especie ya medidas en DPI: entre más, mejor aprende.
+   especie ya medidas en DPI, y con `＋ Las otras … medidas de esta carpeta`,
+   de una vez todas las de la carpeta de la imagen abierta (úsalo solo si son
+   de la misma especie). Entrena con varias imágenes: con una sola, DPI no
+   puede saber cómo andará en otras.
 3. Ajusta el **ancho de la franja**. Sobre la imagen, la **franja verde** es lo
    que DPI va a leer en cada radio y las rayas blancas son tus límites. Los
    saltos y las grietas (en gris) no se leen, y los límites EW/LW no cuentan
@@ -257,8 +260,9 @@ que ya mediste.
    inventa.
 5. Revisa el resultado y `💾 Guardar`.
 
-El resultado tiene tres partes. La **tabla** ordena los filtros del mejor al
-peor: *Acierto (F1)* junta lo encontrado y lo inventado (1 es perfecto),
+El resultado tiene tres partes. La **tabla** pone primero el filtro que
+conviene guardar (el que mejor anduvo con todas las imágenes juntas):
+*Acierto (F1)* junta lo encontrado y lo inventado (1 es perfecto),
 *Encontrados* es la parte de tus límites que marcó, *Inventados* la parte de
 lo que marcó que no era un límite tuyo, y *Error* la distancia media a tu
 límite cuando acierta. El **gráfico** muestra la firma: cómo cambia el filtro
@@ -267,24 +271,46 @@ sobre la **imagen** queda lo que habría marcado: ● verde lo encontrado, ○ r
 lo que se le pasó, ✕ naranjo lo que inventó. Si eliges otro renglón de la
 tabla, se ve y se guarda ese filtro.
 
-El puntaje es honesto: cada imagen se prueba con lo aprendido de las *otras*
-(la firma, el ancho de la firma y el umbral), como si fuera una imagen nueva.
-Con una sola imagen se deja fuera un radio a la vez, y con un solo radio, un
-trozo del radio.
+El puntaje es honesto: cada imagen se prueba con lo aprendido solo de las
+*otras* (la firma, el ancho de la firma y el umbral), como si fuera una imagen
+nueva; en las pruebas, lo que dijo la ventana y lo que se consiguió después en
+imágenes nuevas difirió en 0,02 o menos. Con una sola imagen se deja fuera un
+radio a la vez, y eso **no dice cómo andará en otras imágenes**: en una
+araucaria, lo aprendido de una sola imagen marcó 0,65 en la ventana y acertó
+0,45 en otra imagen, donde el método de siempre acertaba 0,89.
 
-**Entrena con muestras como las que vas a medir**: del mismo tipo (tarugos o
-rodelas), con la misma preparación y digitalizadas igual. En lenga, lo
-aprendido de cuatro tarugos acertó 0,65 entre ellos y no encontró casi
-ningún límite en una quinta imagen de 14 cm de ancho; aprendiendo con las
-cinco, acertó 0,59 en cada una. Si mides de las dos clases, conviene una
-especie para cada una (por ejemplo «Lenga · tarugos» y «Lenga · rodelas»). Prueba también dos o tres
-anchos de franja: la más ancha promedia más madera y ayuda en especies de
-límite tenue, pero en un tarugo torcido se sale de la madera.
+Arriba de la tabla dice también cuánto acierta el **método de siempre** (los
+valles, con el perfil de la especie) en los mismos radios. Si lo aprendido no
+lo mejora, la ventana avisa en naranjo que no conviene guardarlo; pasa, por
+ejemplo, en imágenes donde los valles ya aciertan casi todo. También avisa si
+las imágenes tienen resoluciones muy distintas.
+
+**Entrena con muestras como las que vas a medir**: de la misma especie, del
+mismo tipo (tarugos o rodelas), con la misma preparación, digitalizadas igual
+y marcadas igual. En lenga, cada tarugo con lo aprendido de los otros tres
+acertó 0,60 (los valles, 0,16), pero lo aprendido de los tarugos no encontró
+casi nada (0,03) en una imagen de 14 cm de ancho. Si mides de las dos clases,
+conviene una especie para cada una (por ejemplo «Lenga · tarugos» y «Lenga ·
+rodelas»). **Lo aprendido de otra especie puede andar peor que el método de
+siempre**: lo de lenga acertó 0,13–0,20 en *N. fernandeziana*, donde los
+valles acertaban 0,26–0,44, y lo de sándalo, nada en lenga ni en araucaria.
+Revisa que la especie elegida sea la de la muestra antes de autodetectar.
+**¿Cuántas imágenes?** Con una sola, lo aprendido acertó en otras imágenes
+mucho menos y muy distinto según cuál fuera; con tres o cuatro de la especie
+ya se acercó a lo que se logra con todas.
+
+Prueba también dos o tres anchos de franja: la más ancha promedia más madera
+y ayuda en especies de límite tenue, pero en un tarugo torcido se sale de la
+madera. En escaneos de 2400 dpi anduvieron mejor entre 41 y 61 px; en
+imágenes de baja resolución (unos 4 px/mm), más angosta.
 
 Desde ahí, `🔍 Auto-detectar` con esa especie usa lo aprendido. La vista
 previa muestra el filtro a lo largo de la línea y, abajo, cuánto se parece la
 madera a la firma en cada punto; en vez de la prominencia mueves el **umbral
-de parecido**, que viene aprendido (moverlo solo cambia esa vez).
+de parecido**, que viene aprendido (moverlo solo cambia esa vez). Arriba
+recuerda de qué especie es lo aprendido, y avisa si la imagen tiene una
+resolución muy distinta de las del entrenamiento (con más del doble o menos
+de la mitad de px/mm suele no servir).
 
 **El sentido importa.** La firma de muchas especies no es simétrica: madera
 tardía oscura que termina de golpe en la temprana clara. Leída al revés, cada
@@ -838,7 +864,8 @@ negativo · rueda del ratón zoom · botón central pan
 | La autodetección encuentra el doble de anillos | Prominencia muy baja, o canal equivocado para esa especie |
 | La autodetección encuentra la mitad | Prominencia muy alta, o la banda de muestreo cruza una grieta |
 | Con lo aprendido, todos los límites quedan corridos hacia el mismo lado | El sentido quedó al revés: `⇄ Invertir sentido`, o revisa **Dir** |
-| Con lo aprendido acierta mucho menos que en el entrenamiento | La especie elegida no es la de la muestra, o la franja cruza grietas o nudos |
+| Con lo aprendido acierta mucho menos que en el entrenamiento | La especie elegida no es la de la muestra; se entrenó con una sola imagen; la muestra es de otro tipo, resolución o forma de marcar; o la franja cruza grietas o nudos |
+| La ventana de entrenamiento dice «no conviene guardarlo» | Lo aprendido no mejora la búsqueda de valles en esas imágenes: sigue con el método de siempre, o prueba otro ancho de franja |
 | Todas las correlaciones salen bajas | Casi siempre la maestra, no la serie: revisa que esté bien fechada y que solape de verdad |
 | El pith offset no aparece en el `.rwl` | Es a propósito — va al Excel aparte |
 | Las anomalías no reaparecen al reimportar | El archivo `.anom.json` quedó en otra carpeta: viaja junto al `.rwl` |

@@ -144,15 +144,15 @@ Los perfiles se crean, editan y eliminan desde la interfaz gráfica. La distribu
 
 **Entrenamiento con radios ya medidos (2.8.0):**
 
-`🎓 Entrenar` enseña a la autodetección cómo se ven los límites de una especie, a partir de radios que el usuario ya midió en DPI (de la imagen abierta y de otras imágenes medidas que se agreguen):
+`🎓 Entrenar` enseña a la autodetección cómo se ven los límites de una especie, a partir de radios que el usuario ya midió en DPI (de la imagen abierta y de otras imágenes medidas que se agreguen, una por una o todas las de su carpeta):
 
 1. Sobre cada radio se dibuja la franja que se va a leer, de ancho ajustable; saltos y grietas quedan fuera y los límites EW/LW no cuentan como límites de anillo.
 2. La franja se lee en nueve filtros: gris, rojo, verde, azul, L\*, a\*, b\* (CIELAB), saturación y brillo máximo (HSV).
 3. En cada filtro se promedian las ventanas normalizadas alrededor de los límites marcados (la *firma* del límite, de 0,03 a 0,7 mm a cada lado). La detección es la correlación de Pearson de la firma con el perfil, rebajada donde la madera casi no cambia, y un límite en cada máximo sobre el umbral.
-4. Cada imagen (o radio, o trozo de radio si hay uno solo) se prueba con la firma, el ancho y el umbral aprendidos sin ella, y se cuenta cuántos límites marcados encuentra (tolerancia 0,05 mm, menos de medio anillo) y cuántos inventa. Los filtros se ordenan por F1.
+4. Cada imagen (o radio, o trozo de radio si hay uno solo) se prueba con la firma, el ancho y el umbral aprendidos sin ella (validación cruzada anidada: también la elección del ancho y del umbral se hace sin mirarla), y se cuenta cuántos límites marcados encuentra (tolerancia 0,05 mm, menos de medio anillo) y cuántos inventa. Se propone el filtro que mejor anduvo con todas las imágenes juntas, y al lado se muestra cuánto acierta la búsqueda de valles en los mismos radios; si lo aprendido no la mejora, o si se entrenó con una sola imagen, la ventana lo avisa.
 5. El filtro elegido, su firma y su umbral se guardan en el perfil de la especie (`"entrenado"`), y `🔍 Auto-detectar` los usa desde entonces, con una vista previa del parecido y un umbral ajustable.
 
-La firma no es simétrica en muchas especies, así que el sentido de lectura (médula → corteza) sale de **Dir** y de los clics, y la vista previa tiene `⇄ Invertir sentido`. En siete conjuntos medidos en DPI (22 imágenes, 6528 límites), el F1 en imágenes no usadas para entrenar fue de 0,52 a 0,86 con la mejor franja, contra 0,11–0,84 de la búsqueda de valles con el perfil por defecto; el detalle por conjunto está en el [CHANGELOG](CHANGELOG.md).
+La firma no es simétrica en muchas especies, así que el sentido de lectura (médula → corteza) sale de **Dir** y de los clics, y la vista previa tiene `⇄ Invertir sentido`. Probado en 95 imágenes medidas en DPI (13 grupos, 11 720 límites), cada una con lo aprendido de las otras de su grupo y autodetectando con dos clics como en DPI: lenga 0,16 → 0,38 (tarugos, 0,60), araucaria 0,69 → 0,73, alerce 0,84 → 0,89, *N. fernandeziana* 0,28–0,41 → 0,46–0,71, sándalo 0,17 → 0,53, rodelas de Bardas Blancas 0,71 → 0,86 (F1, búsqueda de valles → lo aprendido). Donde los valles ya aciertan casi todo, lo aprendido no mejora y la ventana lo dice; lo aprendido de otra especie puede andar peor que los valles. El detalle está en el [CHANGELOG](CHANGELOG.md).
 
 **Detección automática de EW/LW:**
 
