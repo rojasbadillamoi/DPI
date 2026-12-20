@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from datetime import date
 
 import cv2
@@ -105,6 +106,32 @@ def tramos_de_radio(coords, es_salto, dir_idx: int = 0):
     return res
 
 
+def sentido_de_camino(camino: dict, defecto: int = 0) -> int:
+    """El sentido (dir_idx) de un radio guardado: 0 médula→corteza, 1 al revés.
+
+    Los radios guardados antes de la 2.3.0 no traen dir_idx. Leerlos como
+    médula→corteza invertía los medidos desde la corteza (todas las series
+    traídas de CooRecorder): la firma quedaba al revés y el límite se buscaba
+    corrido. Los años de `datos_medidos`, que van en el orden de los puntos,
+    dicen el sentido; si no hay años, `defecto` (el sentido que DPI muestra
+    al abrir la imagen).
+    """
+    d = camino.get("dir_idx")
+    if d is not None:
+        try:
+            return 1 if int(d) == 1 else 0
+        except (TypeError, ValueError):
+            pass
+    anios = []
+    for m in camino.get("datos_medidos") or []:
+        a = m.get("anio") if isinstance(m, dict) else None
+        if isinstance(a, (int, float)) and a:
+            anios.append(a)
+    if len(anios) >= 2 and anios[0] != anios[-1]:
+        return 1 if anios[0] > anios[-1] else 0
+    return 1 if defecto == 1 else 0
+
+
 def radios_de_json(ruta_json: str):
     """Radios de una imagen según su archivo oculto de DPI.
 
@@ -114,17 +141,153 @@ def radios_de_json(ruta_json: str):
     """
     with open(ruta_json, "r", encoding="utf-8") as f:
         datos = json.load(f)
+    act = datos.get("camino_activo") or {}
+    dir_act = sentido_de_camino(act)
     radios = []
     for nombre, c in (datos.get("caminos_guardados") or {}).items():
         radios.append(dict(nombre=nombre, coords=c.get("coords", []),
                            es_salto=c.get("es_salto", []),
-                           dir_idx=int(c.get("dir_idx", 0) or 0)))
-    act = datos.get("camino_activo") or {}
+                           dir_idx=sentido_de_camino(c, dir_act)))
     if len(act.get("coordenadas", [])) >= 3:
         radios.append(dict(nombre="(radio en curso)", coords=act["coordenadas"],
-                           es_salto=act.get("es_salto", []),
-                           dir_idx=int(act.get("dir_idx", 0) or 0)))
+                           es_salto=act.get("es_salto", []), dir_idx=dir_act))
     return radios, float(datos.get("pixeles_por_mm") or 0.0)
+
+
+# ── Mediciones de CooRecorder (.pos) ──────────────────────────────────────
+
+EXT_IMAGEN = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
+
+
+def parsear_pos(ruta: str, dpi_defecto: float = 2400.0):
+    """Lee un .pos de CooRecorder.
+
+    Devuelve (dpi, año de #C DATED o None, coords en px, saltos, médula en px
+    o None, nombre de la imagen de #Imagefile o None). Las coordenadas vienen
+    en mm; dos puntos en un mismo renglón son un salto (el segundo es el mismo
+    límite visto en otro lugar), como lo escribe CooRecorder.
+    """
+    dpi, anio, imagen, medula_mm = float(dpi_defecto), None, None, None
+    mm: list[tuple[float, float]] = []
+    saltos: list[bool] = []
+    with open(ruta, "r", encoding="utf-8", errors="replace") as f:
+        for linea in f:
+            ln = linea.strip()
+            if not ln:
+                continue
+            if ln.startswith("#DPI"):
+                try:
+                    dpi = float(ln.split()[1].replace(",", "."))
+                except (IndexError, ValueError):
+                    pass
+            elif ln.startswith("#C DATED"):
+                try:
+                    anio = int(ln.split()[2])
+                except (IndexError, ValueError):
+                    pass
+            elif ln.startswith("#Imagefile"):
+                imagen = ln[len("#Imagefile"):].strip() or None
+            elif ln.startswith("#C PithCoordinates"):
+                m = re.search(r"(-?[\d.]+)\s*,\s*(-?[\d.]+)", ln.split("=", 1)[-1])
+                if m:
+                    medula_mm = (float(m.group(1)), float(m.group(2)))
+            elif ln.startswith("#") or ln.startswith("SCALE") or ln.startswith("DATED"):
+                continue
+            else:
+                for i, token in enumerate(ln.split()):
+                    t = re.sub(r"[^\d.,-]", "", token)
+                    if "," not in t:
+                        continue
+                    try:
+                        x, y = map(float, t.split(",", 1))
+                    except ValueError:
+                        continue
+                    mm.append((x, y))
+                    saltos.append(False if not saltos else i > 0)
+    k = dpi / 25.4 if dpi > 0 else 1.0
+    coords = [(x * k, y * k) for x, y in mm]
+    medula = (medula_mm[0] * k, medula_mm[1] * k) if medula_mm else None
+    return dpi, anio, coords, saltos, medula, imagen
+
+
+def radios_de_pos(ruta_pos: str):
+    """El radio de un .pos de CooRecorder, como `radios_de_json`.
+
+    CooRecorder guarda los límites de la corteza hacia la médula; si el
+    archivo trae la posición de la médula (CooRecorder 7.8 o más nuevo),
+    el sentido sale de ella.
+    """
+    dpi, _anio, coords, saltos, medula, _img = parsear_pos(ruta_pos)
+    dir_idx = 1
+    if medula is not None and len(coords) >= 2:
+        d0 = math.dist(coords[0], medula)
+        d1 = math.dist(coords[-1], medula)
+        dir_idx = 0 if d0 < d1 else 1
+    nombre = os.path.splitext(os.path.basename(ruta_pos))[0]
+    radio = dict(nombre=f"{nombre} (CooRecorder)", coords=coords,
+                 es_salto=saltos, dir_idx=dir_idx)
+    return ([radio] if len(coords) >= 2 else []), dpi / 25.4
+
+
+def _mismo_nombre(carpeta: str, base: str, extensiones) -> str | None:
+    try:
+        nombres = os.listdir(carpeta)
+    except OSError:
+        return None
+    for n in sorted(nombres):
+        b, e = os.path.splitext(n)
+        if b == base and e.lower() in extensiones:
+            return os.path.join(carpeta, n)
+    return None
+
+
+def pos_de_imagen(ruta_imagen: str) -> str | None:
+    """El .pos de CooRecorder de una imagen: el de igual nombre a su lado."""
+    d, n = os.path.split(os.path.abspath(ruta_imagen))
+    return _mismo_nombre(d, os.path.splitext(n)[0], (".pos",))
+
+
+def imagen_de_pos(ruta_pos: str) -> str | None:
+    """La imagen de un .pos: la que nombra #Imagefile, si está en la misma
+    carpeta, o la de igual nombre."""
+    d = os.path.dirname(os.path.abspath(ruta_pos))
+    try:
+        nombre = parsear_pos(ruta_pos)[5]
+    except OSError:
+        return None
+    if nombre:
+        nombre = nombre.replace("\\", "/").split("/")[-1]
+        r = os.path.join(d, nombre)
+        if os.path.isfile(r):
+            return r
+    base = os.path.splitext(os.path.basename(ruta_pos))[0]
+    return _mismo_nombre(d, base, EXT_IMAGEN)
+
+
+def medidas_de_imagen(ruta_imagen: str):
+    """Radios medidos de una imagen: los de DPI y, si no tiene, los del .pos
+    de CooRecorder que esté a su lado.
+
+    Devuelve (radios, pixeles_por_mm, fuente) con fuente "DPI" o
+    "CooRecorder", o None si no hay radios con límites.
+    """
+    rj = ruta_json_de_imagen(ruta_imagen)
+    if os.path.exists(rj):
+        try:
+            radios, ppm = radios_de_json(rj)
+        except (OSError, ValueError, TypeError, AttributeError):
+            radios = []
+        if any(contar_limites(r) for r in radios):
+            return radios, ppm, "DPI"
+    rp = pos_de_imagen(ruta_imagen)
+    if rp:
+        try:
+            radios, ppm = radios_de_pos(rp)
+        except (OSError, ValueError):
+            radios = []
+        if any(contar_limites(r) for r in radios):
+            return radios, ppm, "CooRecorder"
+    return None
 
 
 def leer_imagen(ruta: str):
@@ -586,7 +749,7 @@ def entrenar(piezas, banda: int, progreso=None, cancelado=None,
     prueba. Es lo que pasaría con una imagen nueva. Cada atajo se notó:
     elegir mirando también el grupo que se prueba daba hasta 0,11 de más,
     y elegir en los otros grupos con firmas que sí lo habían visto, hasta
-    0,23 de más (lenga de Conguillío: 0,61 en vez de 0,38). Lo que se
+    0,23 de más (cinco imágenes de lenga de Conguillío: 0,61 en vez de 0,38). Lo que se
     guarda (semiancho, peso, umbral) se elige con todos los grupos juntos,
     que es lo mejor que se sabe para una imagen nueva.
 
@@ -595,7 +758,7 @@ def entrenar(piezas, banda: int, progreso=None, cancelado=None,
     elegidos con todos los grupos juntos. Ordenar por la prueba honesta
     eligió peor: con dos o tres imágenes, cada imagen con lo aprendido de
     las otras acertó 0,21 en vez de 0,51 en sándalo, 0,90 en vez de 0,93 en
-    alerce y 0,82 en vez de 0,85 en las rodelas de Bardas Blancas (la
+    alerce y 0,82 en vez de 0,85 en las rodelas de ciprés de BBL (la
     prueba honesta usa menos datos para elegir y es más ruidosa); en el
     resto, lo mismo.
 

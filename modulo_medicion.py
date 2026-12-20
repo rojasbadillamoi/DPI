@@ -5796,11 +5796,12 @@ class PestanaImagen(QWidget):
         if not getattr(self, "ruta_imagen_actual", None):
             return
         self._recargar_perfiles_especie()
+        import modulo_entrenamiento as _me
         radios = []
         for nombre, c in self.caminos_guardados.items():
             radios.append(dict(nombre=nombre, coords=list(c.get("coords", [])),
                                es_salto=list(c.get("es_salto", [])),
-                               dir_idx=int(c.get("dir_idx", 0) or 0)))
+                               dir_idx=_me.sentido_de_camino(c, self.combo_dir.currentIndex())))
         if len(self.vista.coordenadas_anillos) >= 3:
             radios.append(dict(nombre="(radio en curso)",
                                coords=[tuple(p) for p in self.vista.coordenadas_anillos],
@@ -7435,41 +7436,13 @@ class PestanaImagen(QWidget):
 
     @staticmethod
     def _parsear_pos(ruta: str) -> tuple[float, int | None, list, list]:
-        """Parsea un archivo .pos de CooRecorder y devuelve (dpi, anio, coords_px, saltos)."""
-        dpi = DPI_DEFECTO
-        anio_datado = None
-        coords_px: list[tuple[float, float]] = []
-        saltos: list[bool] = []
+        """Parsea un archivo .pos de CooRecorder y devuelve (dpi, anio, coords_px, saltos).
 
-        with open(ruta, "r", encoding="utf-8", errors="replace") as f:
-            for linea in f:
-                ln = linea.strip()
-                if not ln:
-                    continue
-                if ln.startswith("#DPI"):
-                    try:
-                        dpi = float(ln.split()[1].replace(",", "."))
-                    except (IndexError, ValueError):
-                        pass
-                elif ln.startswith("#C DATED"):
-                    try:
-                        anio_datado = int(ln.split()[2])
-                    except (IndexError, ValueError):
-                        pass
-                elif ln.startswith("#") or ln.startswith("SCALE") or ln.startswith("DATED"):
-                    continue
-                else:
-                    for i, token in enumerate(ln.split()):
-                        token_limpio = re.sub(r"[^\d.,-]", "", token)
-                        if "," not in token_limpio:
-                            continue
-                        try:
-                            x_mm, y_mm = map(float, token_limpio.split(",", 1))
-                            coords_px.append((x_mm * (dpi / MM_POR_PULGADA), y_mm * (dpi / MM_POR_PULGADA)))
-                            saltos.append(False if not saltos else i > 0)
-                        except ValueError:
-                            pass
-
+        El lector está en modulo_entrenamiento, que también lo usa para
+        entrenar la autodetección con series medidas en CooRecorder.
+        """
+        import modulo_entrenamiento as _me
+        dpi, anio_datado, coords_px, saltos, _medula, _img = _me.parsear_pos(ruta, DPI_DEFECTO)
         return dpi, anio_datado, coords_px, saltos
 
     def _escribir_pos(self, ruta, coords_px, saltos, dpi, anio_corteza, codigo):

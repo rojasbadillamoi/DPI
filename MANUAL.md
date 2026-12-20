@@ -244,9 +244,12 @@ que ya mediste.
 1. Abre una imagen ya medida de la especie y pulsa `🎓 Entrenar`.
 2. Elige la **especie que aprende** (o crea una con `＋`) y los radios que se
    usan. Con `＋ Agregar imágenes medidas…` sumas otras imágenes de la misma
-   especie ya medidas en DPI, y con `＋ Las otras … medidas de esta carpeta`,
-   de una vez todas las de la carpeta de la imagen abierta (úsalo solo si son
-   de la misma especie). Entrena con varias imágenes: con una sola, DPI no
+   especie ya medidas, y con `＋ Las otras … medidas de esta carpeta`, de una
+   vez todas las de la carpeta de la imagen abierta (úsalo solo si son de la
+   misma especie). Sirven las medidas en DPI y las medidas en **CooRecorder**:
+   si al lado de la imagen está su `.pos` con el mismo nombre, se usa sin
+   importarlo (en la lista dice «· CooRecorder»); también puedes elegir el
+   `.pos` directamente. Entrena con varias imágenes: con una sola, DPI no
    puede saber cómo andará en otras.
 3. Ajusta el **ancho de la franja**. Sobre la imagen, la **franja verde** es lo
    que DPI va a leer en cada radio y las rayas blancas son tus límites. Los
@@ -288,21 +291,22 @@ las imágenes tienen resoluciones muy distintas.
 **Entrena con muestras como las que vas a medir**: de la misma especie, del
 mismo tipo (tarugos o rodelas), con la misma preparación, digitalizadas igual
 y marcadas igual. En lenga, cada tarugo con lo aprendido de los otros tres
-acertó 0,60 (los valles, 0,16), pero lo aprendido de los tarugos no encontró
-casi nada (0,03) en una imagen de 14 cm de ancho. Si mides de las dos clases,
+acertó 0,71 (los valles, 0,17), pero lo aprendido de los tarugos no encontró
+casi nada (0,02) en una imagen de 14 cm de ancho, y en una foto de otra
+resolución acertó menos que los valles. Si mides de las dos clases,
 conviene una especie para cada una (por ejemplo «Lenga · tarugos» y «Lenga ·
 rodelas»). **Lo aprendido de otra especie puede andar peor que el método de
-siempre**: lo de lenga acertó 0,13–0,20 en *N. fernandeziana*, donde los
-valles acertaban 0,26–0,44, y lo de sándalo, nada en lenga ni en araucaria.
+siempre**: lo de lenga acertó 0,01 en *N. fernandeziana*, donde los valles
+acertaban 0,26–0,44, y lo de sándalo, nada en lenga ni en araucaria.
 Revisa que la especie elegida sea la de la muestra antes de autodetectar.
 **¿Cuántas imágenes?** Con una sola, lo aprendido acertó en otras imágenes
-mucho menos y muy distinto según cuál fuera; con tres o cuatro de la especie
-ya se acercó a lo que se logra con todas.
+menos y muy distinto según cuál fuera; con dos a cuatro de la especie ya se
+acercó a lo que se logra con todas. En araucaria, con una imagen acertó 0,70
+en las otras (entre 0,60 y 0,75), con dos 0,75 y con 32, 0,77.
 
 Prueba también dos o tres anchos de franja: la más ancha promedia más madera
 y ayuda en especies de límite tenue, pero en un tarugo torcido se sale de la
-madera. En escaneos de 2400 dpi anduvieron mejor entre 41 y 61 px; en
-imágenes de baja resolución (unos 4 px/mm), más angosta.
+madera. En escaneos de 2400 dpi anduvieron mejor entre 41 y 61 px.
 
 Desde ahí, `🔍 Auto-detectar` con esa especie usa lo aprendido. La vista
 previa muestra el filtro a lo largo de la línea y, abajo, cuánto se parece la

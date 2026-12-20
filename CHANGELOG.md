@@ -29,8 +29,12 @@ canal que mejor lo muestra cambia con la especie (en sándalo y en
 *N. fernandeziana*, el b\* de CIELAB, que la autodetección no podía usar).
 
 `🎓 Entrenar`, junto al combo de especie, abre una ventana con los radios de
-la imagen abierta; se pueden sumar otras imágenes medidas en DPI, una por una
-o, con un botón, todas las ya medidas de la misma carpeta. Sobre la
+la imagen abierta; se pueden sumar otras imágenes medidas, una por una o, con
+un botón, todas las ya medidas de la misma carpeta. Sirven las medidas en DPI
+y las medidas en **CooRecorder**: basta el `.pos` de igual nombre al lado de
+la imagen (o elegir el `.pos`), sin importarlo antes. Se leen de la corteza
+hacia la médula, que es como CooRecorder los guarda (o según la médula, si el
+archivo la trae), con sus saltos. Sobre la
 imagen se ve la **franja** que se va a leer (verde en los radios elegidos,
 gris en los otros) y una raya blanca en cada límite marcado. Los saltos y las
 grietas no se leen, y los límites EW/LW no cuentan como límites de anillo.
@@ -59,9 +63,9 @@ prueba. Es lo que pasa con una imagen nueva: en las pruebas de abajo, el
 acierto que da la ventana y el que se consiguió después en cada imagen con lo
 aprendido de las otras difirieron en 0,02 o menos. Cada atajo se notó: elegir
 mirando también la imagen probada daba hasta 0,11 de más, y elegir en las
-otras con firmas que sí la habían visto, hasta 0,23 de más (lenga: 0,61 en
-vez de 0,38). Con más de seis imágenes se prueban en seis grupos de imágenes
-enteras, para que no tarde tanto. Con una sola imagen se deja fuera un radio a
+otras con firmas que sí la habían visto, hasta 0,23 de más (cinco imágenes
+de lenga: 0,61 en vez de 0,38). Con más de seis imágenes se prueban en
+seis grupos de imágenes enteras, para que no tarde tanto. Con una sola imagen se deja fuera un radio a
 la vez, y con un solo radio, un trozo; eso no dice cómo andará en otra imagen
 (ver abajo).
 
@@ -69,7 +73,7 @@ El filtro que se propone guardar es el que mejor anduvo con todas las
 imágenes juntas. Proponer el de mejor acierto honesto parecía lo mismo, pero
 con dos o tres imágenes eligió peor: cada imagen con lo aprendido de las otras
 acertó 0,21 en vez de 0,51 en sándalo, 0,90 en vez de 0,93 en alerce y 0,82 en
-vez de 0,85 en las rodelas de Bardas Blancas.
+vez de 0,85 en el ciprés de Bardas Blancas.
 
 El resultado es una tabla de los filtros, del que conviene guardar al que
 menos (acierto F1, encontrados, inventados y error medio), el gráfico de la
@@ -79,7 +83,8 @@ cuánto acierta el método de siempre (la búsqueda de valles, con el perfil de
 la especie) en los mismos radios, y avisa en naranjo:
 
 - si lo aprendido no lo mejora en al menos 0,03: no conviene guardarlo (pasó
-  en las imágenes de Roxas, donde los valles ya acertaban 0,85–0,93);
+  en las imágenes de lenga de 3,8 px/mm, donde los valles acertaban 0,62 y lo
+  aprendido 0,59);
 - si se entrenó con una sola imagen: en araucaria, lo aprendido de una sola
   imagen (PEH006A) acertó 0,65 en la ventana y 0,45 en otra imagen (PEH007A),
   donde el método de siempre acertaba 0,89;
@@ -111,90 +116,106 @@ mal, la vista previa tiene `⇄ Invertir sentido`. Probado en los diez casos
 (Dir en los dos sentidos, sin ancla, con ancla al medio, al principio y al
 final, siguiendo y retrocediendo).
 
-**Pruebas.** Todas las imágenes ya medidas en DPI que se encontraron en el
-computador del autor: 95 imágenes en 13 grupos, 11 720 límites. Lenga de
-Conguillío, araucaria de Pehuenco, alerce (PNAC), *N. fernandeziana* de dos
-sitios (QLP y LPA), sándalo, rodelas de Bardas Blancas (BBL), cortes de
-Roxas a baja resolución (PUY_NOPU, ACR, AAR y NP·PUY), rodelas pequeñas
-(CR) y un escaneo de alta resolución (Skippy); cada grupo se entrenó y se
-probó solo consigo mismo. Acierto F1 de cada imagen con lo aprendido de las
-otras de su grupo, a lo largo de los radios, contra la búsqueda de valles con
-el perfil por defecto (Skippy no aparece: con una sola imagen no hay prueba
-entre imágenes):
+**Pruebas.** 105 imágenes medidas de seis especies, revisadas por el autor
+(28 500 límites): lenga (cuatro tarugos de Conguillío escaneados a 2400 dpi;
+una imagen más ancha de Conguillío, COD1; cortes de PUY a 11,8 y 3,8 px/mm, y
+una foto de alta resolución, Skippy), araucaria (66 tarugos de Pehuenco
+medidos en CooRecorder: siete traídos a DPI y 59 leídos de su `.pos`), alerce
+(PNAC), *N. fernandeziana* de dos sitios (QLP y LPA), sándalo y ciprés
+(rodelas de Bardas Blancas, BBL). Quedaron fuera, por decisión del autor,
+las imágenes de micrótomo, unas rodelas de muy baja resolución y dos
+araucarias. Cada grupo se entrenó y se probó solo consigo mismo. Acierto F1
+de cada imagen con lo aprendido de las otras de su grupo (las 66 araucarias,
+en seis grupos: cada una con lo aprendido de los otros cinco), a lo largo de
+los radios, contra la búsqueda de valles con el perfil por defecto:
 
 | Grupo | Imágenes | Límites | Valles | 21 px | 41 px | 61 px | Filtro (41 px) |
 |---|---|---|---|---|---|---|---|
-| Lenga | 5 | 1560 | 0,16 | 0,36 | 0,39 | 0,40 | azul |
-| Araucaria | 9 | 2842 | 0,70 | 0,74 | 0,72 | 0,72 | azul |
+| Lenga · tarugos de Conguillío | 4 | 683 | 0,17 | 0,61 | 0,71 | 0,70 | azul |
+| Lenga · PUY (11,8 px/mm) | 10 | 413 | 0,15 | 0,41 | 0,55 | 0,60 | gris |
+| Lenga · PUY (3,8 px/mm) | 6 | 127 | 0,66 | 0,58 | 0,60 | 0,50 | rojo |
+| Araucaria | 66 | 21 161 | 0,66 | 0,74 | 0,77 | 0,76 | azul |
 | Alerce | 2 | 226 | 0,84 | 0,87 | 0,92 | 0,91 | L\* |
 | *N. fernandeziana* · QLP | 7 | 1049 | 0,26 | 0,46 | 0,50 | 0,52 | b\* |
 | *N. fernandeziana* · LPA | 2 | 512 | 0,44 | 0,68 | 0,70 | 0,67 | b\* |
 | *N. fernandeziana* · las dos | 9 | 1561 | 0,31 | 0,52 | 0,56 | 0,58 | b\* |
 | Sándalo | 3 | 213 | 0,11 | 0,44 | 0,51 | 0,60 | b\* |
-| BBL | 3 | 2640 | 0,71 | 0,82 | 0,85 | 0,79 | rojo |
-| PUY_NOPU (11,8 px/mm) | 10 | 413 | 0,15 | 0,41 | 0,55 | 0,60 | gris |
-| ACR (3,8 px/mm) | 22 | 565 | 0,91 | 0,94 | 0,89 | 0,81 | saturación |
-| AAR (3,8 px/mm) | 19 | 709 | 0,84 | 0,90 | 0,83 | 0,74 | L\* |
-| NP·PUY (3,8 px/mm) | 6 | 127 | 0,66 | 0,58 | 0,60 | 0,50 | rojo |
-| CR | 6 | 226 | 0,45 | 0,49 | 0,56 | 0,54 | verde |
+| Ciprés (BBL) | 3 | 2640 | 0,71 | 0,82 | 0,85 | 0,79 | rojo |
+
+En araucaria la mitad de las imágenes acertó 0,78 o más, y nueve de cada
+diez, 0,64 o más (la peor, 0,55); encontró 72 % de los límites, sobró 18 % de
+lo marcado y el límite quedó a 17 µm del marcado. Ninguna salió al revés:
+leer los `.pos` de la corteza hacia la médula sirvió en los 59.
 
 La misma prueba hecha como se usa DPI, con dos clics y una línea recta
-(`🔍 Auto-detectar` con lo aprendido de las otras imágenes, en 1401 tramos
-rectos de los radios medidos con 7536 límites, franja de 41 px): lenga 0,16 →
-0,38, araucaria 0,69 → 0,73, alerce 0,84 → 0,89, QLP 0,28 → 0,46, LPA 0,41 →
-0,71, sándalo 0,17 → 0,53, BBL 0,71 → 0,86, PUY_NOPU 0,14 → 0,54, CR 0,48 →
-0,61; en las de Roxas, donde los valles ya andaban, lo aprendido quedó un poco
-abajo (ACR 0,93 → 0,88, AAR 0,85 → 0,82, NP·PUY 0,62 → 0,59), y la ventana lo
-avisa. Cuando acierta, el límite queda a 14–23 µm del marcado en los escaneos
-de 94,5 px/mm.
+(`🔍 Auto-detectar` con lo aprendido de las otras imágenes, en 3389 tramos
+rectos de los radios medidos con 17 614 límites, franja de 41 px): lenga de
+Conguillío 0,16 → 0,68, lenga PUY de 11,8 px/mm 0,14 → 0,54, araucaria
+0,65 → 0,76, alerce 0,84 → 0,89, QLP 0,28 → 0,46, LPA 0,41 → 0,71, sándalo
+0,17 → 0,53, ciprés 0,71 → 0,86. En la lenga PUY de 3,8 px/mm, donde los
+valles ya andaban, lo aprendido quedó un poco abajo (0,62 → 0,59) y la
+ventana lo avisa. Cuando acierta, el límite queda a 14–23 µm del marcado en
+los escaneos de 94,5 px/mm.
 
-Dos imágenes explican casi todo lo que falta en lenga y araucaria. En lenga,
-COD1 (una imagen de 14 cm de ancho) no se parece a los cuatro tarugos: con lo
-aprendido de ellos acertó 0,03, mientras los tarugos, cada uno con lo
-aprendido de los otros, acertaron 0,60 (valles: 0,16). En araucaria, en
-PEH011A y PEH011B las marcas quedan 5 a 8 px (0,06–0,08 mm) más cerca de la
-médula que en las otras siete, y ahí lo aprendido acertó 0,37 y 0,17 (valles:
-0,63 y 0,61); sin ellas, araucaria pasa de 0,71 a 0,81. Lo aprendido sirve en
-muestras medidas y digitalizadas como las del entrenamiento.
+COD1, de lenga de Conguillío pero una imagen de 14 cm de ancho, no se parece
+a los tarugos: con lo aprendido de ellos acertó 0,02 (valles: 0,16), y
+probada sola consigo misma, 0,51. Al revés sí sirvió: lo aprendido de COD1
+acertó 0,62 en los tarugos. Lo aprendido sirve en muestras preparadas,
+digitalizadas y medidas como las del entrenamiento.
 
-**Con otra especie, peor que nada.** Lo aprendido con todo un grupo se usó en
-los demás. Lo de lenga en *N. fernandeziana* acertó 0,13–0,20 (valles:
-0,26–0,44); lo de sándalo, 0,00 en lenga, araucaria y BBL; lo de las
-imágenes de 3,8 px/mm, 0,00 en los escaneos de 94,5 px/mm. Entre las dos
-series de *N. fernandeziana*, en cambio, sirve: lo de QLP acertó 0,67 en LPA,
-casi lo mismo que lo de LPA (0,72). Por eso la vista previa recuerda de qué
-especie es lo aprendido y avisa si la resolución es muy distinta.
+**Con otra especie, o con otras imágenes, peor que nada.** Lo aprendido con
+todo un grupo se usó en los demás. Lo de lenga en *N. fernandeziana* acertó
+0,01 (valles: 0,26–0,44), y en araucaria, 0,14 (valles: 0,66); lo de
+sándalo, 0,00 en lenga, araucaria y ciprés. Dentro de la lenga tampoco pasa
+siempre: lo de los tarugos de Conguillío acertó 0,59 en Skippy, donde los
+valles aciertan 0,83, y lo de las imágenes de PUY no encontró casi nada en
+los tarugos (0,00 y 0,06). Entre las dos series de *N. fernandeziana*, en cambio, sirve: lo de
+QLP acertó 0,67 en LPA, casi lo mismo que lo de LPA (0,72). Por eso la vista
+previa recuerda de qué especie es lo aprendido y avisa si la resolución es
+muy distinta.
 
 **Cuántas imágenes.** Entrenando con k imágenes al azar y probando en las
-demás: con una sola imagen, lo aprendido acertó en las demás
-mucho menos y muy distinto según cuál se eligiera (NP·PUY 0,11–0,45, media
-0,30; *N. fernandeziana* 0,35–0,53; BBL 0,60–0,90); con dos a cuatro imágenes
-ya se acercó a lo que se logra con todas (NP·PUY 0,60 con dos y 0,65 con
-cuatro; *N. fernandeziana* 0,53 con tres y 0,56 con seis; CR 0,45 con una y
-0,58 con cuatro; BBL 0,84 con una y 0,88 con dos). Ocho repeticiones al azar
-por cada número de imágenes.
+demás (ocho repeticiones por cada k): en araucaria, con una imagen acertó
+0,70 en las otras (entre 0,60 y 0,75 según cuál), con dos 0,75, y con 16 o
+32, 0,77. En los grupos chicos, una sola imagen anduvo mucho peor y muy
+distinto según cuál fuera (lenga PUY de 3,8 px/mm: 0,11–0,45, media 0,30;
+*N. fernandeziana*: 0,35–0,53; ciprés: 0,60–0,90); con dos a cuatro ya se
+acercó a lo que se logra con todas (lenga PUY de 3,8 px/mm 0,60 con dos y
+0,65 con cuatro; *N. fernandeziana* 0,53 con tres y 0,56 con seis; ciprés 0,88
+con dos).
 
-La ronda de pruebas encontró un error del entrenamiento antes de publicarlo:
-con imágenes de 32 767 px o más por lado (tres araucarias de 33 000 px de
-alto) no se podía entrenar ni autodetectar, porque OpenCV no lee imágenes así
-de grandes de una vez. Ahora se leen por trozos; en las demás da exactamente
-lo mismo.
+La ronda de pruebas encontró dos errores del entrenamiento antes de
+publicarlo. Con imágenes de 32 767 px o más por lado (tres araucarias de
+33 000 px de alto) no se podía entrenar ni autodetectar, porque OpenCV no lee
+imágenes así de grandes de una vez: ahora se leen por trozos, y en las demás
+da exactamente lo mismo. Y los radios guardados antes de la 2.3.0, que no
+traen el sentido, se leían de la médula a la corteza aunque estuvieran
+medidos al revés: la firma quedaba invertida. Ahora el sentido sale de los
+años medidos; en dos araucarias así, el acierto con lo aprendido de las
+otras subió de 0,28 a 0,60 y de 0,10 a 0,65.
 
 En la ventana completa, sin pantalla y con perfiles aislados: entrenar
 sándalo con una imagen (116 límites, b\*) y autodetectar en la otra con dos
 clics (4 de 4 límites, 2 inventados; al revés, 0 de 4; con valles, 0 de 4 y
 11 inventados); entrenar y autodetectar en las araucarias de 33 000 px; el
 botón de la carpeta, el método de siempre al lado y los avisos; el ⚙ de una
-especie entrenada. Entrenar tarda de 1 a 45 s, según cuántas imágenes y
-límites, más la lectura de las imágenes; se puede cancelar.
+especie entrenada; abrir una araucaria medida solo en CooRecorder, sumar con
+el botón de la carpeta las otras dos de su carpeta y entrenar (verde, 0,90;
+valles, 0,71), y lo mismo con las 66 araucarias: el botón ofreció las otras
+65, y leerlas y entrenar tardó 3 min 35 s con 1,1 GB de memoria como máximo
+(azul, 0,77; valles, 0,68). Entrenar tarda de 1 s a unos 4 min, según
+cuántas imágenes y límites, y se puede cancelar. El importador de `.pos` de DPI usa ahora el mismo
+lector: en los 116 `.pos` de Pehuenco da exactamente los mismos puntos que
+antes.
 
 Elegidas y descartadas en las pruebas: combinar dos filtros ganó menos de
 0,01; combinar una firma corta y una larga, a lo más 0,02 y en tres de cinco
 conjuntos; medir el contraste respecto del de cada imagen quedó igual en dos
-conjuntos y bajó el acierto en tres, hasta 0,1. La franja parte en 41 px:
-en los escaneos de 94,5 px/mm fue la mejor, o quedó a 0,02 o menos de la
-mejor, en todos los grupos menos sándalo (0,51; con 61 px, 0,60); en las
-imágenes de 3,8 px/mm conviene una más angosta.
+conjuntos y bajó el acierto en tres, hasta 0,1. La franja parte en 41 px: en
+los escaneos de 94,5 px/mm fue la mejor, o quedó a 0,02 o menos de la mejor,
+en todos los grupos menos sándalo (0,51; con 61 px, 0,60). En las imágenes
+de baja resolución no hubo un ancho mejor para todas (en la lenga PUY,
+41 px a 3,8 px/mm y 61 px a 11,8 px/mm).
 
 ## 0.1 El ⚙ de una especie borraba lo que no conocía **[error]**
 

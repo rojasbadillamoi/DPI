@@ -659,7 +659,7 @@ class DialogoPreviewEntrenado(QDialog):
         info = QLabel(
             f"Filtro <b>{self._filtro}</b> · aprendido con "
             f"{modelo.get('n_limites', 0)} límites"
-            + (f" de {n_img} imagen{'es' if n_img != 1 else ''}" if n_img else "")
+            + (f" de {n_img} {'imagen' if n_img == 1 else 'imágenes'}" if n_img else "")
             + f" ({modelo.get('fecha', '')}). "
             "Hay un límite en cada máximo de parecido que pasa el umbral. "
             f"<span style='color:gray'>Sirve para «{especie}»: en otra especie puede "

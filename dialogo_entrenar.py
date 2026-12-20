@@ -108,26 +108,32 @@ def _contar_siempre(img, radios, ppm, perfil) -> np.ndarray:
 
 
 def _medidas_en_carpeta(ruta: str, excluir) -> list[dict]:
-    """Las otras imágenes de la carpeta que ya tienen radios medidos en DPI."""
+    """Las otras imágenes de la carpeta que ya tienen radios medidos, en DPI
+    o en CooRecorder (un .pos de igual nombre al lado)."""
     carpeta = os.path.dirname(os.path.abspath(ruta))
     try:
         nombres = sorted(os.listdir(carpeta))
     except OSError:
         return []
     excluir = {os.path.abspath(e) for e in excluir}
-    out = []
+    candidatas = set()
     for n in nombres[:5000]:
-        if not (n.startswith(".") and n.endswith("_dpi.json")):
-            continue
-        img = os.path.join(carpeta, n[1:-len("_dpi.json")])
+        if n.startswith(".") and n.endswith("_dpi.json"):
+            candidatas.add(os.path.join(carpeta, n[1:-len("_dpi.json")]))
+        elif n.lower().endswith(".pos"):
+            img = me.imagen_de_pos(os.path.join(carpeta, n))
+            if img:
+                candidatas.add(os.path.abspath(img))
+    out = []
+    for img in sorted(candidatas):
         if img in excluir or not os.path.isfile(img):
             continue
         try:
-            radios, ppm = me.radios_de_json(os.path.join(carpeta, n))
+            m = me.medidas_de_imagen(img)
         except Exception:
             continue
-        if any(me.contar_limites(r) for r in radios):
-            out.append(dict(ruta=img, radios=radios, ppm=ppm))
+        if m:
+            out.append(dict(ruta=img, radios=m[0], ppm=m[1], fuente=m[2]))
     return out
 
 
@@ -253,8 +259,9 @@ class DialogoEntrenar(QDialog):
         fila = QHBoxLayout()
         btn_agregar = QPushButton("＋ Agregar imágenes medidas…")
         btn_agregar.setToolTip(
-            "Otras imágenes ya medidas en DPI de la misma especie. Entre más\n"
-            "imágenes, mejor aprende y más honesto es el puntaje.")
+            "Otras imágenes de la misma especie ya medidas en DPI o en\n"
+            "CooRecorder (su .pos, de igual nombre, al lado de la imagen).\n"
+            "Entre más imágenes, mejor aprende y más honesto es el puntaje.")
         btn_agregar.clicked.connect(self._agregar_imagenes)
         self._btn_quitar = QPushButton("Quitar")
         self._btn_quitar.setToolTip("Sacar de la lista la imagen seleccionada")
@@ -266,9 +273,9 @@ class DialogoEntrenar(QDialog):
         self._btn_carpeta = QPushButton("")
         self._btn_carpeta.setToolTip(
             "Agrega de una vez las otras imágenes de la misma carpeta que ya\n"
-            "tienen radios medidos en DPI. Úsalo solo si son de la misma especie\n"
-            "(y del mismo tipo de muestra): lo aprendido en una especie puede\n"
-            "andar peor que el método de siempre en otra.")
+            "tienen radios medidos en DPI o en CooRecorder (.pos). Úsalo solo si\n"
+            "son de la misma especie y del mismo tipo de muestra: lo aprendido\n"
+            "en una especie puede andar peor que el método de siempre en otra.")
         self._btn_carpeta.clicked.connect(self._agregar_carpeta)
         self._btn_carpeta.hide()
         l_rad.addWidget(self._btn_carpeta)
@@ -425,6 +432,14 @@ class DialogoEntrenar(QDialog):
         lay.addLayout(abajo)
 
         if actual is not None:
+            if not any(me.contar_limites(r) for r in actual.get("radios", [])):
+                # Sin radios en DPI: puede estar medida en CooRecorder (.pos al lado).
+                try:
+                    m = me.medidas_de_imagen(actual["ruta"])
+                except Exception:
+                    m = None
+                if m and m[2] == "CooRecorder":
+                    actual = dict(actual, radios=m[0], ppm=m[1], fuente=m[2])
             self._agregar(actual)
             self._en_carpeta = _medidas_en_carpeta(actual["ruta"], [actual["ruta"]])
             if self._en_carpeta:
@@ -450,7 +465,10 @@ class DialogoEntrenar(QDialog):
         datos.setdefault("pixmap", None)
         self._imagenes.append(datos)
         self._arbol.blockSignals(True)
-        it = QTreeWidgetItem([os.path.basename(ruta)])
+        rotulo = os.path.basename(ruta)
+        if datos.get("fuente") == "CooRecorder":
+            rotulo += " · CooRecorder"
+        it = QTreeWidgetItem([rotulo])
         it.setData(0, Qt.ItemDataRole.UserRole, (len(self._imagenes) - 1, None))
         f = it.font(0)
         f.setBold(True)
@@ -478,30 +496,34 @@ class DialogoEntrenar(QDialog):
 
     def _agregar_imagenes(self):
         rutas, _ = QFileDialog.getOpenFileNames(
-            self, "Agregar imágenes ya medidas en DPI", "",
-            "Imágenes (*.jpg *.jpeg *.png *.tif *.tiff *.bmp);;Todos (*)")
-        sin_medir, sin_radios, nuevas = [], [], 0
+            self, "Agregar imágenes ya medidas (en DPI o en CooRecorder)", "",
+            "Imágenes o mediciones CooRecorder (*.jpg *.jpeg *.png *.tif *.tiff "
+            "*.bmp *.pos);;Todos (*)")
+        sin_medir, sin_imagen, nuevas = [], [], 0
         for ruta in rutas:
-            rj = me.ruta_json_de_imagen(ruta)
-            if not os.path.exists(rj):
-                sin_medir.append(os.path.basename(ruta))
-                continue
+            if ruta.lower().endswith(".pos"):
+                img = me.imagen_de_pos(ruta)
+                if not img:
+                    sin_imagen.append(os.path.basename(ruta))
+                    continue
+                ruta = img
             try:
-                radios, ppm = me.radios_de_json(rj)
+                m = me.medidas_de_imagen(ruta)
             except Exception:
+                m = None
+            if not m:
                 sin_medir.append(os.path.basename(ruta))
                 continue
-            if not any(me.contar_limites(r) for r in radios):
-                sin_radios.append(os.path.basename(ruta))
-                continue
-            nuevas += self._agregar(dict(ruta=ruta, radios=radios, ppm=ppm))
-        if sin_medir or sin_radios:
+            nuevas += self._agregar(dict(ruta=ruta, radios=m[0], ppm=m[1], fuente=m[2]))
+        if sin_medir or sin_imagen:
             txt = ""
             if sin_medir:
-                txt += ("No tienen mediciones de DPI (falta su archivo oculto "
-                        "«.nombre_dpi.json» al lado):\n  " + "\n  ".join(sin_medir) + "\n\n")
-            if sin_radios:
-                txt += "No tienen radios con anillos marcados:\n  " + "\n  ".join(sin_radios)
+                txt += ("No tienen radios con anillos marcados, ni en DPI (su archivo "
+                        "oculto «.nombre_dpi.json») ni en CooRecorder (un .pos de igual "
+                        "nombre al lado):\n  " + "\n  ".join(sin_medir) + "\n\n")
+            if sin_imagen:
+                txt += ("No se encontró su imagen en la misma carpeta (la que nombra "
+                        "el .pos, o una de igual nombre):\n  " + "\n  ".join(sin_imagen))
             QMessageBox.information(self, "Algunas imágenes no se agregaron", txt.strip())
         if nuevas:
             self._invalidar()
@@ -621,7 +643,7 @@ class DialogoEntrenar(QDialog):
         else:
             self._lbl_mm.setText("")
         txt = (f"<b>{_mil(n_lim)} límites</b> en {n_rad} radio{'s' * (n_rad != 1)} "
-               f"de {n_img} imagen{'es' * (n_img != 1)}.")
+               f"de {n_img} {'imagen' if n_img == 1 else 'imágenes'}.")
         if 0 < n_lim < me.MIN_LIMITES:
             txt += f"<br><span style='color:#ff4d4d'>Hacen falta al menos {me.MIN_LIMITES}.</span>"
         elif n_img == 1:
