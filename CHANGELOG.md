@@ -270,6 +270,17 @@ mismos 370 anchos y años; en 400 radios al azar con saltos, medidos desde la
 médula, los tramos y los anchos vuelven iguales (diferencia máxima 0,11 µm,
 por los cuatro decimales en mm del `.pos`).
 
+## 0.4 Aviso de las marcas de lápiz al entrenar **[nuevo]**
+
+Muchas muestras tienen los límites marcados con lápiz grafito, y el camino
+medido suele pasar por esas marcas. El grafito es gris azulado, distinto de la
+madera, y queda justo en cada límite: si la franja lo toca, lo aprendido puede
+ser la raya de lápiz y no el anillo, y fallar después en madera sin marcar.
+La ventana de entrenar lo recuerda en naranjo, bajo el ancho de la franja:
+mirar que la franja no toque las marcas y, si las toca, angostarla o usar
+radios medidos al lado de las marcas. También en el manual, con una fila
+nueva en los problemas frecuentes.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

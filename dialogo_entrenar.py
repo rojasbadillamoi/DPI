@@ -301,6 +301,18 @@ class DialogoEntrenar(QDialog):
         l_fr.addWidget(_nota(
             "Lo que aprenda se usará después con esta misma franja. En las "
             "pruebas con imágenes a 2400 dpi anduvieron bien entre 21 y 61 px."))
+        # Las marcas de lápiz grafito en los límites (rayas grises o
+        # azuladas) cambian el color justo donde está cada límite: si la
+        # franja las toca, lo aprendido puede ser la raya y no el anillo.
+        self._lbl_lapiz = QLabel(
+            "<span style='color:#FF8C00; font-size:10px;'>✏️ <b>Marcas de lápiz:</b> "
+            "si marcaste los límites con lápiz y la franja verde pasa sobre las "
+            "marcas, DPI puede aprender las rayas de lápiz en vez del anillo, y "
+            "fallar después en madera sin marcar. Mira en la imagen que la franja "
+            "no las toque; si las toca, angosta la franja o usa radios medidos al "
+            "lado de las marcas.</span>")
+        self._lbl_lapiz.setWordWrap(True)
+        l_fr.addWidget(self._lbl_lapiz)
 
         # ── Comenzar ──────────────────────────────────────────────────
         self._lbl_resumen = QLabel("")

@@ -255,7 +255,11 @@ que ya mediste.
 3. Ajusta el **ancho de la franja**. Sobre la imagen, la **franja verde** es lo
    que DPI va a leer en cada radio y las rayas blancas son tus límites. Los
    saltos y las grietas (en gris) no se leen, y los límites EW/LW no cuentan
-   como límites de anillo.
+   como límites de anillo. **Si marcaste los límites con lápiz**, mira que la
+   franja no pase sobre las marcas: el grafito cambia el color justo en cada
+   límite, y DPI puede aprender la raya de lápiz en vez del anillo y fallar
+   después en madera sin marcar. Si las toca, angosta la franja o usa radios
+   medidos al lado de las marcas. La ventana lo recuerda en naranjo.
 4. `▶ Comenzar`. DPI lee la franja en nueve filtros: gris, rojo, verde, azul,
    L\* (luminosidad), a\* (verde–rojo), b\* (azul–amarillo), saturación y brillo
    máximo. En cada uno promedia cómo se ve la madera alrededor de tus límites
@@ -876,6 +880,7 @@ negativo · rueda del ratón zoom · botón central pan
 | La autodetección encuentra la mitad | Prominencia muy alta, o la banda de muestreo cruza una grieta |
 | Con lo aprendido, todos los límites quedan corridos hacia el mismo lado | El sentido quedó al revés: `⇄ Invertir sentido`, o revisa **Dir** |
 | Con lo aprendido acierta mucho menos que en el entrenamiento | La especie elegida no es la de la muestra; se entrenó con una sola imagen; la muestra es de otro tipo, resolución o forma de marcar; o la franja cruza grietas o nudos |
+| Lo aprendido marca bien en la muestra con lápiz y mal en otra sin marcar | La franja pasaba sobre las marcas de lápiz de los límites y aprendió las marcas: angosta la franja o entrena con radios medidos al lado de las marcas |
 | La ventana de entrenamiento dice «no conviene guardarlo» | Lo aprendido no mejora la búsqueda de valles en esas imágenes: sigue con el método de siempre, o prueba otro ancho de franja |
 | Todas las correlaciones salen bajas | Casi siempre la maestra, no la serie: revisa que esté bien fechada y que solape de verdad |
 | El pith offset no aparece en el `.rwl` | Es a propósito — va al Excel aparte |
