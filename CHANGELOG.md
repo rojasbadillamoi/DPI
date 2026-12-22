@@ -317,6 +317,42 @@ EW/LW): EW + LW da el ancho total en todos los anillos con límite, y los radios
 sin quiebres dan lo mismo que antes. **Conviene volver a exportar los EW/LW de
 radios con quiebres.**
 
+## 0.7 Intensidad (BI): quiebres y límites EW/LW corrían los años **[error]**
+
+El cálculo de intensidad cerraba cada anillo mirando el punto siguiente y no
+el actual. Con anillos simples daba igual; pero un anillo con un quiebre se
+juntaba con el anterior (cinco anillos daban cuatro valores, y los siguientes
+quedaban con el año corrido), y uno con límite EW/LW se partía ahí y le pasaba
+su segunda parte al siguiente. Tampoco se leía la madera entre el último punto
+y el borde del quiebre, aunque la banda dibujada sí la mostraba.
+
+Ahora los anillos se cortan igual que al medir los anchos, así que siempre hay
+un valor por ancho medido, también si un anillo cae fuera de la imagen (queda
+en 0). Probado en 400 radios inventados: antes, 145 salían con otro número de
+anillos; ahora ninguno, y los 200 radios sin quiebres ni EW/LW dan lo mismo que
+antes. **Conviene volver a calcular la intensidad de radios con quiebres o con
+límites EW/LW.**
+
+## 0.8 EW/LW: el sentido del radio y los quiebres **[error]**
+
+- **Temprano y tardío intercambiados.** Lo que venía antes del límite EW/LW se
+  exportaba siempre como leño temprano. Eso vale midiendo de la médula a la
+  corteza; al revés, lo primero que se cruza es el leño tardío. La 2.7.0 ya
+  ponía cada par en su año, pero no miraba esto. Ahora el sentido sale de los
+  años del radio. **Conviene volver a exportar los EW/LW de radios medidos de
+  la corteza a la médula.**
+- **`🔍 Auto-detectar EW/LW` en el mismo caso** buscaba el oscurecimiento en el
+  orden de los puntos. Ahora lee cada anillo de la médula a la corteza, según
+  **Dir**.
+- **Con un quiebre en el anillo**, la detección no leía la madera anterior al
+  quiebre, y si el límite estaba ahí lo ponía en otro lugar.
+
+Probado con 24 087 anillos inventados, medidos en los dos sentidos: los anchos
+de temprano y tardío son los mismos y los esperados. En la detección, con 2000
+anillos por sentido y ruido, el límite queda a menos de 10 px del verdadero en
+todos; antes fallaba en todos los medidos desde la corteza y en 44 % de los que
+tenían un quiebre y se midieron desde la médula.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

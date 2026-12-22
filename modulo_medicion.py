@@ -433,156 +433,20 @@ class ExportadorDendro:
 # WORKER — cómputo pesado en hilo separado con barra de progreso
 # =============================================================================
 
-def _calcular_ewlw_posiciones(sig_prog, gray, coords, saltos, banda):
-    """
-    Detecta EW/LW procesando el perfil de intensidad gris PIXEL A PIXEL
-    a lo largo de cada anillo completo. Inserta un límite en TODOS los anillos.
-
-    Para cada anillo:
-      1. Extrae el perfil continuo de intensidad gris px a px a lo largo
-         del camino (promediando en banda perpendicular en cada punto).
-      2. Suaviza con Savitzky-Golay.
-      3. Encuentra la segunda derivada mínima (máxima tasa de cambio).
-      4. El punto de inflexión es el límite EW/LW.
-
-    Corre en hilo secundario. Devuelve lista de (insert_at, px, py).
-    """
-    from scipy.signal import savgol_filter
-
-    h, w = gray.shape
-    n = len(coords)
-    inserciones = []
-
-    # Identificar anillos (tramos entre dos False consecutivos)
-    anillos = []
-    ini = 0
-    for i in range(1, n):
-        if saltos[i] is False:
-            anillos.append(list(range(ini, i + 1)))
-            ini = i
-    if ini < n - 1:
-        anillos.append(list(range(ini, n)))
-
-    n_anillos = len(anillos)
-
-    for a_num, anillo_idxs in enumerate(anillos):
-        if sig_prog is not None:
-            pct = int(a_num * 100 / max(1, n_anillos))
-            sig_prog.emit(pct, f"Anillo {a_num + 1}/{n_anillos}")
-
-        if len(anillo_idxs) < 2:
-            continue
-
-        # Si ya tiene ew_lw, saltar
-        if any(saltos[j] == "ew_lw"
-               for j in anillo_idxs[1:] if j < len(saltos)):
-            continue
-
-        # ── Construir perfil pixel a pixel ──────────────────────────────
-        # Para cada punto a lo largo del camino del anillo,
-        # promediamos los valores de gris en la banda perpendicular.
-        perfil_vals = []   # valor gris en cada muestra
-        perfil_pos  = []   # (px, py, seg_idx) en cada muestra
-
-        for k in range(1, len(anillo_idxs)):
-            ip = anillo_idxs[k - 1]
-            ic = anillo_idxs[k]
-            if ic >= n:
-                break
-            val_k = saltos[ic] if ic < len(saltos) else False
-            # Saltar quiebres y espacios (pero no ew_lw que ya filtramos)
-            if val_k is True or val_k in ("espacio", "quiebre_ini"):
-                continue
-
-            x0, y0 = coords[ip]
-            x1, y1 = coords[ic]
-            seg_len = math.hypot(x1 - x0, y1 - y0)
-            if seg_len < 1:
-                continue
-
-            ux  = (x1 - x0) / seg_len
-            uy  = (y1 - y0) / seg_len
-            perp_x, perp_y = -uy, ux
-
-            # Una muestra cada pixel a lo largo del segmento
-            n_s  = max(2, int(round(seg_len)))
-            ts   = np.linspace(0.0, 1.0, n_s)
-            xs_c = x0 + ts * (x1 - x0)   # (n_s,)
-            ys_c = y0 + ts * (y1 - y0)
-
-            # Banda perpendicular vectorizada: shape (2b+1, n_s)
-            offs  = np.arange(-banda, banda + 1, dtype=np.float32)
-            xs_b  = xs_c[np.newaxis, :] + offs[:, np.newaxis] * perp_x  # (2b+1, n_s)
-            ys_b  = ys_c[np.newaxis, :] + offs[:, np.newaxis] * perp_y
-
-            # Clip a los bordes de la imagen
-            xs_b  = np.clip(xs_b, 0, w - 1).astype(np.int32)
-            ys_b  = np.clip(ys_b, 0, h - 1).astype(np.int32)
-
-            # Media por columna (cada columna = una posición a lo largo del camino)
-            # shape (n_s,)
-            vals_col = gray[ys_b, xs_b].mean(axis=0)
-
-            for j in range(n_s):
-                perfil_vals.append(float(vals_col[j]))
-                perfil_pos.append((float(xs_c[j]), float(ys_c[j]), ic))
-
-        if len(perfil_vals) < 10:
-            continue
-
-        arr = np.array(perfil_vals, dtype=np.float32)
-
-        # Suavizado con ventana ~10% del anillo, mínimo 5 puntos
-        # Ventana más grande → señal más limpia para detectar la transición
-        win_ideal = max(5, int(len(arr) * 0.10))
-        win = win_ideal if win_ideal % 2 == 1 else win_ideal + 1
-        win = min(win, len(arr) if len(arr) % 2 == 1 else len(arr) - 1)
-        arr_smooth = savgol_filter(arr, win, 2) if win >= 5 else arr.copy()
-
-        # Algoritmo de detección EW→LW:
-        # La transición es EW (claro, valor alto) → LW (oscuro, valor bajo).
-        # El punto de límite es donde la pendiente negativa es máxima
-        # (primera derivada más negativa = mayor tasa de oscurecimiento).
-        # Usamos la primera derivada suavizada en lugar de la segunda.
-        d1 = np.gradient(arr_smooth)
-
-        # Rango de búsqueda: 15% al 95% del anillo
-        m_ini = max(1, int(len(arr) * 0.15))
-        m_fin = max(1, int(len(arr) * 0.05))
-        if m_ini + m_fin >= len(arr):
-            m_ini, m_fin = 1, 1
-
-        d1_sub = d1[m_ini: len(arr) - m_fin]
-        if len(d1_sub) == 0:
-            continue
-
-        # Mínimo de la primera derivada = punto de mayor oscurecimiento (EW→LW)
-        # Si la derivada es siempre positiva (anillo monotónicamente creciente),
-        # usar el umbral del 50% del rango como respaldo
-        idx_min_d1 = int(np.argmin(d1_sub)) + m_ini
-
-        # Respaldo: si la derivada en ese punto es positiva (no hay oscurecimiento),
-        # usar el punto donde el perfil cruza la media del anillo
-        if d1[idx_min_d1] >= 0:
-            media = float(arr_smooth.mean())
-            # Buscar primer cruce por debajo de la media en el rango
-            sub = arr_smooth[m_ini: len(arr) - m_fin]
-            cruces = np.where(np.diff(np.sign(sub - media)) < 0)[0]
-            if len(cruces) > 0:
-                idx_min_d1 = cruces[0] + m_ini
-            else:
-                idx_min_d1 = m_ini + len(sub) // 2
-
-        px_ins, py_ins, insert_at = perfil_pos[idx_min_d1]
-        inserciones.append((insert_at, px_ins, py_ins))
-
-    return inserciones
-
-
 def _calcular_ewlw_posiciones_cancelable(sig_prog, gray, coords, saltos, banda,
-                                          cancel_flag):
-    """Idéntica a _calcular_ewlw_posiciones pero chequea cancel_flag['stop']
-    al inicio de cada anillo para abortar limpiamente sin terminate().
+                                          cancel_flag, med_a_cor: bool = True):
+    """Busca el límite EW/LW de cada anillo en el perfil de gris del camino.
+
+    Para cada anillo sin límite EW/LW lee el gris px a px (promedio en una
+    banda perpendicular), lo suaviza (Savitzky-Golay) y toma el punto donde
+    más rápido se oscurece, que es el paso de EW a LW. Eso vale leyendo de la
+    médula a la corteza: si el radio se midió al revés (`med_a_cor` False),
+    el perfil se da vuelta antes de buscar. La madera a los dos lados de un
+    quiebre se lee; el hueco, no.
+
+    Corre en hilo secundario. Devuelve una lista de (insert_at, px, py).
+    Chequea cancel_flag['stop'] al inicio de cada anillo para abortar
+    limpiamente sin terminate().
 
     Si se cancela, devuelve las inserciones encontradas hasta ese punto
     (parcialmente), lo cual permite ver el progreso parcial si el usuario
@@ -633,7 +497,7 @@ def _calcular_ewlw_posiciones_cancelable(sig_prog, gray, coords, saltos, banda,
             if ic >= n:
                 break
             val_k = saltos[ic] if ic < len(saltos) else False
-            if val_k is True or val_k in ("espacio", "quiebre_ini"):
+            if val_k is True or _es_espacio(val_k):
                 continue
 
             x0, y0 = coords[ip]
@@ -666,6 +530,9 @@ def _calcular_ewlw_posiciones_cancelable(sig_prog, gray, coords, saltos, banda,
 
         if len(perfil_vals) < 10:
             continue
+        if not med_a_cor:
+            perfil_vals.reverse()
+            perfil_pos.reverse()
 
         arr = np.array(perfil_vals, dtype=np.float32)
 
@@ -712,7 +579,7 @@ def _calcular_ewlw_posiciones_cancelable(sig_prog, gray, coords, saltos, banda,
 
 
 
-def _calcular_anchos_ewlw_por_anillo(coords, saltos, ppm):
+def _calcular_anchos_ewlw_por_anillo(coords, saltos, ppm, med_a_cor: bool = True):
     """Calcula los anchos de earlywood (EW) y latewood (LW) para cada anillo.
 
     Parameters
@@ -723,6 +590,9 @@ def _calcular_anchos_ewlw_por_anillo(coords, saltos, ppm):
         Lista paralela a coords con los flags: False/True/"espacio"/"ew_lw"/etc.
     ppm : float
         Píxeles por mm para convertir a milímetros.
+    med_a_cor : bool
+        Sentido del radio. De la médula a la corteza, lo que viene antes del
+        límite EW/LW es el leño temprano; de la corteza a la médula, el tardío.
 
     Returns
     -------
@@ -785,6 +655,9 @@ def _calcular_anchos_ewlw_por_anillo(coords, saltos, ppm):
         else:
             anchos_anillo.append((acum, None, None))
 
+    if not med_a_cor:
+        # Lo primero del camino era el leño tardío
+        anchos_anillo = [(t, lw, ew) for t, ew, lw in anchos_anillo]
     return anchos_anillo
 
 
@@ -3219,7 +3092,7 @@ class VistaInteractiva(QGraphicsView):
         """
         Modo EW/LW: clic sobre la línea azul del camino.
         Inserta un punto "ew_lw" (tick naranja) que divide el anillo
-        en earlywood (izquierda) y latewood (derecha).
+        en earlywood (hacia la médula) y latewood (hacia la corteza).
         Un anillo puede tener como máximo un límite EW/LW.
         La distancia total del anillo no cambia (EW+LW = total).
         Esc cancela. Ctrl+Z deshace.
@@ -8466,6 +8339,7 @@ class PestanaImagen(QWidget):
         saltos = list(self.vista.es_salto)
         banda  = self._bi_banda
         ruta   = self.ruta_imagen_actual
+        med_a_cor = self.combo_dir.currentIndex() == 0
         # Usar la imagen cacheada si existe (común: ya cargada al abrir
         # la pestaña). Solo re-leemos del disco si por algún motivo no
         # está disponible.
@@ -8488,7 +8362,7 @@ class PestanaImagen(QWidget):
                         "No se pudo leer la imagen desde el disco para detectar EW/LW.")
             gray = _cv2.cvtColor(img_bgr, _cv2.COLOR_BGR2GRAY).astype(np.float32)
             return _calcular_ewlw_posiciones_cancelable(
-                sig_prog, gray, c, s, b, cancel_flag)
+                sig_prog, gray, c, s, b, cancel_flag, med_a_cor)
 
         worker = _Worker(_tarea_ewlw, img_cached, coords, saltos, banda, ruta)
         self._ewlw_worker = worker
@@ -8612,7 +8486,7 @@ class PestanaImagen(QWidget):
         worker.start()
         return
 
-        # — CÓDIGO SÍNCRONO ORIGINAL ELIMINADO (reemplazado por _calcular_ewlw_posiciones) —
+        # — CÓDIGO SÍNCRONO ORIGINAL ELIMINADO (reemplazado por _calcular_ewlw_posiciones_cancelable) —
         h, w = gray_img.shape
         n = len(coords)
         ppm = self.vista.pixeles_por_mm
@@ -8789,15 +8663,20 @@ class PestanaImagen(QWidget):
         Una sola cuenta para los tres formatos: la de
         `_calcular_anchos_ewlw_por_anillo`, que da los anillos en el orden
         del camino, igual que `datos_medidos`. Se emparejan por posición y
-        se devuelven por AÑO, así que el orden de medición (médula→corteza
-        o al revés) ya no importa. Vacío si el radio no tiene EW/LW o si
-        las dos cuentas no dan el mismo número de anillos.
+        se devuelven por AÑO. El sentido del radio, que dice cuál de las dos
+        partes es el leño temprano, sale también de los años: van en el orden
+        de los puntos (con un solo anillo, de Dir). Vacío si el radio no tiene
+        EW/LW o si las dos cuentas no dan el mismo número de anillos.
         """
         if not datos_medidos or not coords:
             return {}
+        if len(datos_medidos) > 1:
+            med_a_cor = datos_medidos[0]["anio"] < datos_medidos[-1]["anio"]
+        else:
+            med_a_cor = self.combo_dir.currentIndex() == 0
         try:
             trios = _calcular_anchos_ewlw_por_anillo(
-                coords, saltos, self.vista.pixeles_por_mm)
+                coords, saltos, self.vista.pixeles_por_mm, med_a_cor)
         except Exception as exc:
             logger.warning("No se pudo calcular EW/LW: %s", exc)
             return {}

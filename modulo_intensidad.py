@@ -7,8 +7,8 @@ y la de los otros canales, como CooRecorder:
   - Promedia los píxeles del canal en una banda perpendicular al camino
   - Agrega por anillo: mean, min, max de cada canal (R, G, B)
   - Exporta como .rwl estándar (valores escalados 0-255 → × 1000)
-  - Los quiebres (es_salto="espacio"/"quiebre_ini") se excluyen del promedio
-    pero no cortan el anillo
+  - El hueco de un quiebre (es_salto="espacio") se excluye del promedio pero
+    no corta el anillo; la madera a los dos lados del hueco sí se promedia
 
 Referencias:
   McCarroll, D., Pettigrew, E., Luckman, A., Guibal, F., Edouard, J.-L.
@@ -60,6 +60,9 @@ def extraer_intensidad_por_anillo(
 
     signal_progreso: Signal(int, str) de Qt o None. Emite avance por anillo.
     canales: lista de 'B','G','R','Gray' a calcular. None = todos.
+
+    Devuelve un valor por anillo, en el orden del camino: los mismos anillos,
+    en el mismo orden, que los anchos medidos (ver `_tramos_por_anillo`).
     """
     import cv2 as _cv2
 
@@ -87,19 +90,19 @@ def extraer_intensidad_por_anillo(
         # [suma, min, max, count]
 
     def _cerrar_anillo(acum):
-        if not any(v[3] > 0 for v in acum.values()):
-            return
+        # Siempre una entrada por anillo, aunque no haya píxeles (anillo fuera
+        # de la imagen): saltárselo correría los años de los siguientes.
         entry = {}
         for ch, (s, mn, mx, cnt) in acum.items():
             entry[f"{ch}_mean"] = s / cnt if cnt > 0 else 0.0
-            entry[f"{ch}_min"]  = mn
-            entry[f"{ch}_max"]  = mx
+            entry[f"{ch}_min"]  = mn if cnt > 0 else 0.0
+            entry[f"{ch}_max"]  = mx if cnt > 0 else 0.0
         resultados.append(entry)
 
     def _muestrar_segmento(x0, y0, x1, y1, acum):
         """Muestrea la banda perpendicular al segmento y actualiza acum."""
         seg_len = math.hypot(x1 - x0, y1 - y0)
-        if seg_len < 1:
+        if seg_len == 0:
             return
         ux = (x1 - x0) / seg_len
         uy = (y1 - y0) / seg_len
@@ -129,34 +132,8 @@ def extraer_intensidad_por_anillo(
                         max(mx, float(vals.max())),
                         cnt + len(vals)]
 
-    acum = _nuevo_acum()
-    n_anillos = sum(1 for v in es_salto if v is False)
-    anillo_num = 0
-
-    # Pre-calcular longitudes de cada anillo para el recorte por porcentaje
-    # Recorrer primero para saber la longitud total de cada anillo
-    # Construir lista de anillos: cada anillo = list of (i, val)
-    def _long_anillo_desde(idx_ini):
-        """Longitud total del anillo que empieza en idx_ini."""
-        total = 0.0
-        for j in range(idx_ini + 1, n):
-            if es_salto[j] is True:
-                break
-            if _es_espacio_sal(es_salto[j]):
-                continue
-            xp, yp = coordenadas[j - 1]
-            xc, yc = coordenadas[j]
-            total += math.hypot(xc-xp, yc-yp)
-            if es_salto[j] is False:
-                break
-        return total
-
-    ini_anillo = 0
-    acum_en_anillo = 0.0
-    long_anillo_actual = _long_anillo_desde(0)
-    # Calcular rango válido para el primer anillo
-    recorte = 1.0 - porcentaje
     def _rango(long_tot):
+        recorte = 1.0 - porcentaje
         if alineacion == "ew":
             return 0.0, long_tot * porcentaje
         elif alineacion == "lw":
@@ -165,58 +142,52 @@ def extraer_intensidad_por_anillo(
             m = recorte / 2.0
             return long_tot * m, long_tot * (1.0 - m)
 
-    long_ini_val, long_fin_val = _rango(long_anillo_actual)
-
-    for i in range(1, n):
-        val = es_salto[i]
-
-        if val is True:
-            _cerrar_anillo(acum)
-            acum = _nuevo_acum()
-            acum_en_anillo = 0.0
-            ini_anillo = i
-            long_anillo_actual = _long_anillo_desde(i)
-            long_ini_val, long_fin_val = _rango(long_anillo_actual)
-            continue
-
-        if _es_espacio_sal(val):
-            continue
-
-        x0, y0 = coordenadas[i - 1]
-        x1, y1 = coordenadas[i]
-        seg_len = math.hypot(x1-x0, y1-y0)
-
-        # Solo muestrear si el segmento cae dentro del rango válido
-        seg_ini = acum_en_anillo
-        seg_fin = acum_en_anillo + seg_len
-        if seg_fin >= long_ini_val and seg_ini <= long_fin_val:
-            _muestrar_segmento(x0, y0, x1, y1, acum)
-
-        acum_en_anillo += seg_len
-
-        val_next = es_salto[i + 1] if i + 1 < n else False
-        if val_next is False or val_next is True:
-            _cerrar_anillo(acum)
-            acum = _nuevo_acum()
-            acum_en_anillo = 0.0
-            anillo_num += 1
-            if signal_progreso is not None and n_anillos > 0:
-                pct_prog = int(anillo_num * 100 / n_anillos)
-                signal_progreso.emit(pct_prog,
-                    f"Anillo {anillo_num}/{n_anillos} · banda {banda_px}px")
-            if i + 1 < n:
-                long_anillo_actual = _long_anillo_desde(i)
-                long_ini_val, long_fin_val = _rango(long_anillo_actual)
-
-    _cerrar_anillo(acum)
+    anillos = _tramos_por_anillo(coordenadas, es_salto)
+    for k, tramos in enumerate(anillos):
+        largos = [math.hypot(coordenadas[i][0] - coordenadas[i-1][0],
+                             coordenadas[i][1] - coordenadas[i-1][1])
+                  for i in tramos]
+        long_ini, long_fin = _rango(sum(largos))
+        acum = _nuevo_acum()
+        pos = 0.0
+        for i, largo in zip(tramos, largos):
+            # Solo muestrear si el tramo cae dentro del rango válido
+            if pos + largo >= long_ini and pos <= long_fin:
+                _muestrar_segmento(*coordenadas[i-1], *coordenadas[i], acum)
+            pos += largo
+        _cerrar_anillo(acum)
+        if signal_progreso is not None:
+            signal_progreso.emit(int((k + 1) * 100 / len(anillos)),
+                                 f"Anillo {k + 1}/{len(anillos)} · banda {banda_px}px")
     return resultados
 
 
-def _es_amarillo_sal(val) -> bool:
-    return val is True or val == "espacio" or val == "quiebre_ini"
+def _tramos_por_anillo(coordenadas: list, es_salto: list) -> list[list[int]]:
+    """Los tramos de madera de cada anillo; el tramo i va del punto i-1 al i.
 
-def _es_espacio_sal(val) -> bool:
-    return val == "espacio" or val == "quiebre_ini"
+    Corta los anillos igual que `_anchos_de_camino` (modulo_medicion), para
+    que haya un valor de intensidad por cada ancho medido: un anillo se cierra
+    en su límite (False), en un salto (True) o al final del camino. El límite
+    EW/LW y el inicio de un quiebre no lo cierran, y el hueco del quiebre
+    ("espacio") no es madera.
+    """
+    anillos, tramos, largo = [], [], 0.0
+    for i in range(1, len(coordenadas)):
+        val = es_salto[i]
+        if val is True:
+            if largo > 0:
+                anillos.append(tramos)
+            tramos, largo = [], 0.0
+        elif val != "espacio":
+            tramos.append(i)
+            largo += math.hypot(coordenadas[i][0] - coordenadas[i-1][0],
+                                coordenadas[i][1] - coordenadas[i-1][1])
+            if val != "ew_lw" and val != "quiebre_ini":
+                anillos.append(tramos)
+                tramos, largo = [], 0.0
+    if largo > 0:
+        anillos.append(tramos)
+    return anillos
 
 
 # =============================================================================

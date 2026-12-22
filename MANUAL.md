@@ -194,6 +194,9 @@ anillo**, dentro del anillo ya medido.
   primer cruce por debajo de su media.
 - **Borrar todo**: `🍂 EW/LW → 🗑 Eliminar todos EW/LW`.
 
+Cuál de las dos partes es el leño temprano depende del sentido del radio: revisa
+que **Dir** esté bien antes de detectar o exportar EW/LW.
+
 Al exportar un radio con límites EW/LW, los anchos de leño temprano y tardío
 van además en dos archivos Tucson aparte, `<nombre>_ew.rwl` y
 `<nombre>_lw.rwl`; en Excel y CSV, también como columnas `EW_mm` y `LW_mm`. Un
