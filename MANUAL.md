@@ -125,6 +125,10 @@ te lo va a decir —las correlaciones salen idénticas—.
 - `🔧 Herramientas → 📐 DPI` si sabes la resolución del escáner.
 - `🔧 Herramientas → 📏 Regla` si no: clic en dos puntos de distancia conocida.
 
+Si te das cuenta después de medir, corrígelo igual: DPI recalcula los anchos del
+radio en curso y de todos los radios ya guardados de esa imagen. Los archivos
+que ya hayas exportado no cambian; vuelve a exportarlos.
+
 ### Marcar
 
 `📍 Medir` (`Ctrl+A`). El **primer clic fija el ancla**, el extremo del radio.

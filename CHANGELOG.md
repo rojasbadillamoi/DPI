@@ -281,6 +281,28 @@ mirar que la franja no toque las marcas y, si las toca, angostarla o usar
 radios medidos al lado de las marcas. También en el manual, con una fila
 nueva en los problemas frecuentes.
 
+## 0.5 Cambiar la escala dejaba los radios guardados con los anchos viejos **[error]**
+
+Al corregir la escala de una imagen ya medida (`🔧 Herramientas → 📐 DPI`,
+`📏 Regla`, o al cargar un `.pos` con otros DPI) se recalculaba solo el radio
+activo. Los radios ya terminados seguían con los mm de la escala anterior, y
+así se exportaban. No se notaba, porque el gráfico sí los dibujaba con la
+escala nueva: una imagen de 2400 DPI etiquetada como de 300 y corregida
+después de medir daba radios guardados 8 veces más anchos en el `.rwl`.
+
+Ahora los tres caminos recalculan también los radios guardados, desde sus
+puntos y sin tocar los años, y el mensaje de abajo lo dice. El radio activo,
+los guardados y el gráfico usan la misma función.
+
+Los radios que ya quedaron guardados con la escala vieja no se corrigen solos
+al abrir la imagen. Para arreglarlos: `✏️` editar el radio y mover un punto, o
+cambiar los DPI a otro valor y volver al correcto.
+
+Probado con imágenes inventadas, por los tres caminos, con saltos, quiebres y
+límites EW/LW, y con radios sin coordenadas; el `.rwl` exportado sale con la
+escala nueva. En 184 radios de imágenes medidas, los anchos son idénticos a
+los que calculaba el código anterior.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

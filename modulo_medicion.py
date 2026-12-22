@@ -189,6 +189,47 @@ def _es_amarillo(val) -> bool:
     return val is True or val == "espacio"
 
 
+def _anchos_de_camino(coords, es_salto, ppm: float) -> list[float]:
+    """Ancho en mm de cada anillo de un radio, en el orden de sus puntos.
+
+    Estructura de es_salto:
+      False        → segmento normal (cuenta, cierra anillo)
+      True         → salto (no cuenta, cierra anillo previo, inicia nuevo)
+      "espacio"    → quiebre intra-anillo (no cuenta, no cierra)
+      "quiebre_ini"→ inicio de quiebre (cuenta, NO cierra)
+      "ew_lw"      → límite EW/LW (cuenta, NO cierra — el anillo continúa)
+
+    Un anillo se cierra cuando se encuentra un segmento con val=False
+    (el límite del anillo) o al final del camino.
+    """
+    distancias = []
+    acum = 0.0
+    for i in range(1, len(coords)):
+        val = es_salto[i]
+        d = math.hypot(coords[i][0] - coords[i-1][0],
+                       coords[i][1] - coords[i-1][1]) / ppm
+        if _es_salto_real(val):
+            # Salto real: emitir lo acumulado y reiniciar
+            if acum > 0:
+                distancias.append(acum)
+            acum = 0.0
+        elif _es_espacio(val):
+            # Quiebre: no suma, no cierra
+            pass
+        elif _es_ewlw(val) or _es_quiebre_ini(val):
+            # Límite EW/LW o inicio de quiebre: suma pero no cierra
+            acum += d
+        else:
+            # val is False: segmento normal, suma y cierra el anillo
+            acum += d
+            distancias.append(acum)
+            acum = 0.0
+    # Si quedó algo al final (último anillo sin límite explícito)
+    if acum > 0:
+        distancias.append(acum)
+    return distancias
+
+
 # =============================================================================
 # EXPORTADOR
 # =============================================================================
@@ -1948,56 +1989,9 @@ class VistaInteractiva(QGraphicsView):
     # -------------------------------------------------------------------------
 
     def recalcular_todas_las_distancias(self):
-        """
-        Calcula el ancho de cada anillo.
-
-        Estructura de es_salto:
-          False    → segmento normal (cuenta, cierra anillo)
-          True     → salto (no cuenta, cierra anillo previo, inicia nuevo)
-          "espacio"→ quiebre intra-anillo (no cuenta, no cierra)
-          "ew_lw"  → límite EW/LW (cuenta, NO cierra — el anillo continúa)
-
-        Un anillo se cierra cuando se encuentra un segmento con val=False
-        (el límite del anillo) o al final del camino.
-        Los segmentos ew_lw se acumulan junto con los False del mismo anillo.
-        """
-        coords = self.coordenadas_anillos
-        n = len(coords)
-        distancias = []
-        acum = 0.0
-
-        for i in range(1, n):
-            val = self.es_salto[i]
-            d = math.hypot(
-                coords[i][0] - coords[i-1][0],
-                coords[i][1] - coords[i-1][1],
-            ) / self.pixeles_por_mm
-
-            if _es_salto_real(val):
-                # Salto real: emitir lo acumulado y reiniciar
-                if acum > 0:
-                    distancias.append(acum)
-                acum = 0.0
-
-            elif _es_espacio(val):
-                # Quiebre: no suma, no cierra
-                pass
-
-            elif _es_ewlw(val) or _es_quiebre_ini(val):
-                # Límite EW/LW o inicio de quiebre: suma pero no cierra
-                acum += d
-
-            else:
-                # val is False: segmento normal, suma y cierra el anillo
-                acum += d
-                distancias.append(acum)
-                acum = 0.0
-
-        # Si quedó algo al final (último anillo sin límite explícito)
-        if acum > 0:
-            distancias.append(acum)
-
-        self.mediciones_actualizadas.emit(distancias)
+        """Calcula el ancho de cada anillo del radio activo."""
+        self.mediciones_actualizadas.emit(_anchos_de_camino(
+            self.coordenadas_anillos, self.es_salto, self.pixeles_por_mm))
 
     @staticmethod
     def _dist_punto_segmento(
@@ -3526,6 +3520,7 @@ class VistaInteractiva(QGraphicsView):
                 ok = False
 
         if ok and dist_mm > 0:
+            ppm_antes = self.pixeles_por_mm
             self.pixeles_por_mm = dist_px / dist_mm
             # Marcar el origen del DPI como "calibrado por regla"
             # para que el diálogo de info lo refleje correctamente.
@@ -3542,6 +3537,7 @@ class VistaInteractiva(QGraphicsView):
             # Recalcular distancias y redibujar — sin esto las mediciones
             # existentes quedan en la escala vieja.
             self.recalcular_todas_las_distancias()
+            self._pestana._reescalar_radios_guardados(ppm_antes)
             self.redibujar_todo()
             try:
                 self._pestana._actualizar_grafico_rt()
@@ -6648,26 +6644,7 @@ class PestanaImagen(QWidget):
         def _anchos_desde_coords(coords, saltos, anio_medula, anio_corteza,
                                   med_a_cor, ppm):
             """Recalcula anchos y años desde coordenadas (misma lógica que recalcular)."""
-            n = len(coords)
-            distancias = []
-            acum = 0.0
-            for i in range(1, n):
-                val = saltos[i]
-                d = math.hypot(coords[i][0]-coords[i-1][0],
-                               coords[i][1]-coords[i-1][1]) / ppm
-                if val is True:
-                    if acum > 0: distancias.append(acum)
-                    acum = 0.0
-                elif _es_espacio(val):
-                    pass
-                elif _es_ewlw(val) or _es_quiebre_ini(val):
-                    acum += d          # EW o inicio quiebre: suma pero no cierra
-                else:                  # False: suma y cierra
-                    acum += d
-                    distancias.append(acum)
-                    acum = 0.0
-            if acum > 0:
-                distancias.append(acum)
+            distancias = _anchos_de_camino(coords, saltos, ppm)
             # Asignar años
             anios, anchos = [], []
             for k, ancho in enumerate(distancias):
@@ -6961,6 +6938,36 @@ class PestanaImagen(QWidget):
     # -------------------------------------------------------------------------
     # Gestión de radios guardados
     # -------------------------------------------------------------------------
+
+    def _reescalar_radios_guardados(self, ppm_antes: float) -> int:
+        """Lleva los anchos de los radios guardados a la escala actual.
+
+        Hay que llamarla cada vez que cambia `vista.pixeles_por_mm`: los
+        anchos guardados están en mm y es lo que se exporta. Hasta la 2.7
+        solo se recalculaba el radio activo, y los guardados se exportaban
+        con la escala vieja aunque el gráfico los mostrara bien.
+
+        Los años no cambian. Devuelve cuántos radios se recalcularon.
+        """
+        ppm = self.vista.pixeles_por_mm
+        if not ppm or ppm <= 0 or not ppm_antes or math.isclose(ppm, ppm_antes, rel_tol=1e-9):
+            return 0
+        n = 0
+        for datos in self.caminos_guardados.values():
+            dm = datos.get("datos_medidos") or []
+            if not dm:
+                continue
+            coords, saltos = datos.get("coords") or [], datos.get("es_salto") or []
+            anchos = (_anchos_de_camino(coords, saltos, ppm)
+                      if len(coords) == len(saltos) else [])
+            if len(anchos) != len(dm):
+                # Sin coordenadas que calcen con los anillos: solo se cambia
+                # la escala de lo que había.
+                anchos = [d["ancho_mm"] * ppm_antes / ppm for d in dm]
+            for d, ancho in zip(dm, anchos):
+                d["ancho_mm"] = ancho
+            n += 1
+        return n
 
     def _finalizar_camino(self):
         if not self.datos_medidos:
@@ -7339,6 +7346,7 @@ class PestanaImagen(QWidget):
             return
 
         # Aplicar el cambio
+        ppm_antes = self.vista.pixeles_por_mm
         self.vista.pixeles_por_mm = dpi_nuevo / MM_POR_PULGADA
         # Marcar el origen como manual para que el diálogo lo refleje
         # correctamente la próxima vez que se abra.
@@ -7347,13 +7355,17 @@ class PestanaImagen(QWidget):
         # anchos en datos_medidos quedan basados en el DPI viejo y el
         # cambio "no se nota".
         self.vista.recalcular_todas_las_distancias()
+        n_guardados = self._reescalar_radios_guardados(ppm_antes)
         self.vista.redibujar_todo()
         self._actualizar_grafico_rt()
         self._guardar_estado()
         self.label_estado.setText(
             f"📐 DPI cambiado manualmente: {dpi_nuevo} "
             f"(1 mm = {self.vista.pixeles_por_mm:.2f} px). "
-            f"Mediciones recalculadas."
+            f"Mediciones recalculadas"
+            + (f", también las de los {n_guardados} radios guardados."
+               if n_guardados > 1 else
+               ", también las del radio guardado." if n_guardados else ".")
         )
 
     def _activar_calibracion(self):
@@ -7406,6 +7418,7 @@ class PestanaImagen(QWidget):
             return QMessageBox.warning(self, "Error", "No se encontraron coordenadas válidas.")
 
         self.vista.limpiar_historial()
+        ppm_antes = self.vista.pixeles_por_mm
         self.vista.pixeles_por_mm = dpi_pos / MM_POR_PULGADA
         self.vista.coordenadas_anillos = coords_px
         self.vista.es_salto = saltos
@@ -7435,10 +7448,16 @@ class PestanaImagen(QWidget):
         self.spin_corteza.blockSignals(False)
 
         self.input_codigo.setText(os.path.splitext(os.path.basename(ruta))[0][:TUCSON_MAX_CHARS_ID].upper())
+        # La imagen tiene una sola escala: si el .pos trae otra, los radios
+        # guardados pasan también a ella.
+        n_guardados = self._reescalar_radios_guardados(ppm_antes)
         self.vista.redibujar_todo()
         self.vista.recalcular_todas_las_distancias()
         self._guardar_estado()
-        self.label_estado.setText(f"Archivo importado correctamente ({dpi_pos:.0f} DPI).")
+        self.label_estado.setText(
+            f"Archivo importado correctamente ({dpi_pos:.0f} DPI)."
+            + (f" La imagen estaba a {ppm_antes * MM_POR_PULGADA:.0f} DPI: los anchos "
+               f"de los radios guardados se recalcularon." if n_guardados else ""))
 
     @staticmethod
     def _parsear_pos(ruta: str) -> tuple[float, int | None, list, list]:
