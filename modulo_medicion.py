@@ -755,9 +755,13 @@ def _calcular_anchos_ewlw_por_anillo(coords, saltos, ppm):
                     anchos_anillo.append((acum, None, None))
             acum = 0.0
             acum_pre_ewlw = None
-        elif val == "espacio" or val == "quiebre_ini":
-            # No suma, no cierra
+        elif _es_espacio(val):
+            # El hueco del quiebre: no suma, no cierra
             pass
+        elif _es_quiebre_ini(val):
+            # Madera hasta el borde del quiebre: suma, no cierra (igual que
+            # en `_anchos_de_camino`)
+            acum += d
         elif val == "ew_lw":
             # Suma y marca el split: el acum hasta acá es el EW
             acum += d

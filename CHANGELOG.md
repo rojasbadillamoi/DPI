@@ -303,6 +303,20 @@ límites EW/LW, y con radios sin coordenadas; el `.rwl` exportado sale con la
 escala nueva. En 184 radios de imágenes medidas, los anchos son idénticos a
 los que calculaba el código anterior.
 
+## 0.6 EW/LW: se perdía la madera antes de un quiebre **[error]**
+
+En un anillo con límite EW/LW y además un quiebre (`Ctrl+E`), los anchos de
+leño temprano y tardío exportados no sumaban el tramo entre el último punto y
+el borde del quiebre: un anillo de 1,8 mm salía con EW + LW = 1,4 mm. Pasaba en
+los `_ew.rwl` y `_lw.rwl` y en las columnas `EW_mm` y `LW_mm` de Excel y CSV. El
+ancho total del anillo siempre se exportó bien.
+
+Ahora ese tramo se suma, y el hueco del quiebre sigue sin contar. Probado en
+4000 radios inventados al azar (34 551 anillos con saltos, quiebres y límites
+EW/LW): EW + LW da el ancho total en todos los anillos con límite, y los radios
+sin quiebres dan lo mismo que antes. **Conviene volver a exportar los EW/LW de
+radios con quiebres.**
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
