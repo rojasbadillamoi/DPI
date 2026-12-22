@@ -329,7 +329,7 @@ y el borde del quiebre, aunque la banda dibujada sí la mostraba.
 Ahora los anillos se cortan igual que al medir los anchos, así que siempre hay
 un valor por ancho medido, también si un anillo cae fuera de la imagen (queda
 en 0) o mide menos de 1 px (0,011 mm a 2400 DPI). Antes esos anillos se
-saltaban: en un ciprés de 888 anillos faltaban tres valores. Probado en 400 radios inventados: antes, 145 salían con otro número de
+saltaban y corrían los años siguientes. Probado en 400 radios inventados: antes, 145 salían con otro número de
 anillos; ahora ninguno, y los 200 radios sin quiebres ni EW/LW dan lo mismo que
 antes. **Conviene volver a calcular la intensidad de radios con quiebres, con límites
 EW/LW o con anillos de menos de 1 px.**
