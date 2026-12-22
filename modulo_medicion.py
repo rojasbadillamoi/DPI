@@ -52,6 +52,7 @@ from modulo_autodeteccion import (
 )
 from modulo_intensidad import (
     extraer_intensidad_por_anillo,
+    rango_a_medir,
     escribir_rwl_intensidad,
     DialogoConfigBI,
     DialogoGuardarBI,
@@ -5916,6 +5917,9 @@ class PestanaImagen(QWidget):
 
     def _al_cambiar_direccion(self):
         self._recalcular_anios("medula")
+        # Con alineación EW o LW, el área que se mide depende del sentido
+        if self.btn_mostrar_banda.isChecked():
+            self._dibujar_banda_bi()
 
     # -------------------------------------------------------------------------
     # Sincronización de mediciones desde el lienzo
@@ -8776,6 +8780,7 @@ class PestanaImagen(QWidget):
 
         pct_calculo  = self._bi_porcentaje / 100.0
         alin_calculo = self._bi_alineacion
+        med_a_cor    = self.combo_dir.currentIndex() == 0
 
         def _tarea(sig_prog, img, c, s, p, b, ch, pct, alin):
             return extraer_intensidad_por_anillo(
@@ -8788,6 +8793,7 @@ class PestanaImagen(QWidget):
                 canales=ch,
                 porcentaje=pct,
                 alineacion=alin,
+                med_a_cor=med_a_cor,
             )
 
         worker = _Worker(_tarea, img_bgr, coords, saltos, ppm, banda, canales,
@@ -8893,6 +8899,7 @@ class PestanaImagen(QWidget):
         banda  = self._bi_banda
         pct    = self._bi_porcentaje / 100.0
         alin   = self._bi_alineacion
+        med_a_cor = self.combo_dir.currentIndex() == 0
         n      = len(coords)
         if n < 2:
             return
@@ -8947,14 +8954,7 @@ class PestanaImagen(QWidget):
                 continue
 
             # Rango de longitud a visualizar según alineación
-            recorte = 1.0 - pct
-            if alin == "ew":
-                l_ini, l_fin = 0.0, long_total * pct
-            elif alin == "lw":
-                l_ini, l_fin = long_total * recorte, long_total
-            else:
-                m = recorte / 2.0
-                l_ini, l_fin = long_total * m, long_total * (1.0 - m)
+            l_ini, l_fin = rango_a_medir(long_total, pct, alin, med_a_cor)
 
             # ── Construir columnas pixel a pixel ─────────────────────────
             # Paso 1: recopilar todos los valores y posiciones del anillo
@@ -9217,7 +9217,12 @@ class PestanaImagen(QWidget):
                                  f"Fallo al exportar:\n{exc}")
  
     def _exportar_bi_tucson(self, ruta: str, anios: list, seleccion: list):
-        """Genera un .rwl Tucson por cada (canal, métrica)."""
+        """Genera un .rwl Tucson por cada (canal, métrica).
+
+        Tucson va por año creciente, y `_bi_datos` en el orden del camino: de
+        la corteza a la médula hay que darlo vuelta.
+        """
+        orden = sorted(range(len(anios)), key=lambda i: anios[i])
         codigo = self.input_codigo.text().strip() or "serie"
         directorio = os.path.dirname(ruta)
         base = os.path.splitext(os.path.basename(ruta))[0]
@@ -9249,8 +9254,8 @@ class PestanaImagen(QWidget):
             try:
                 escribir_rwl_intensidad(
                     codigo=f"{codigo[:6]}{canal[:1].lower()}{met[:1] if met else ''}",
-                    anio_inicio=anios[0],
-                    valores=vals_norm,
+                    anio_inicio=anios[orden[0]],
+                    valores=[vals_norm[i] for i in orden],
                     ruta=ruta_rwl,
                 )
                 escritos.append(nombre_archivo)

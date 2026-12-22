@@ -329,10 +329,11 @@ y el borde del quiebre, aunque la banda dibujada sí la mostraba.
 Ahora los anillos se cortan igual que al medir los anchos, así que siempre hay
 un valor por ancho medido, también si un anillo cae fuera de la imagen (queda
 en 0) o mide menos de 1 px (0,011 mm a 2400 DPI). Antes esos anillos se
-saltaban y corrían los años siguientes. Probado en 400 radios inventados: antes, 145 salían con otro número de
-anillos; ahora ninguno, y los 200 radios sin quiebres ni EW/LW dan lo mismo que
-antes. **Conviene volver a calcular la intensidad de radios con quiebres, con límites
-EW/LW o con anillos de menos de 1 px.**
+saltaban y corrían los años siguientes. Probado en 400 radios inventados:
+antes, 145 salían con otro número de anillos; ahora ninguno, y los 200 radios
+sin quiebres ni EW/LW dan lo mismo que antes. **Conviene volver a calcular la
+intensidad de radios con quiebres, con límites EW/LW o con anillos de menos de
+1 px.**
 
 ## 0.8 EW/LW: el sentido del radio y los quiebres **[error]**
 
@@ -353,6 +354,26 @@ de temprano y tardío son los mismos y los esperados. En la detección, con 2000
 anillos por sentido y ruido, el límite queda a menos de 10 px del verdadero en
 todos; antes fallaba en todos los medidos desde la corteza y en 44 % de los que
 tenían un quiebre y se midieron desde la médula.
+
+## 0.9 Intensidad: el `.rwl` desde la corteza y el «% anillo» **[error]**
+
+- **`.rwl` de un radio medido de la corteza a la médula.** Los valores se
+  escribían en el orden de los puntos a partir del año más reciente: la serie
+  2000–2004 salía invertida y como 2004–2008. Ahora va por año creciente. Los
+  `.txt`, `.csv` y `.xlsx` estaban bien, porque llevan el año en cada fila.
+  **Conviene volver a exportar esos `.rwl`.**
+- **`% anillo / alineación` no tenía efecto** en un anillo sin quiebre ni límite
+  EW/LW: se medía el anillo completo aunque se pidiera el 50 %, y el área
+  dibujada sí mostraba el recorte. Ahora se mide solo la parte elegida, la misma
+  que se dibuja.
+- **EW y LW en esa opción** eran el principio y el final del camino, al revés en
+  un radio medido desde la corteza. Ahora siguen a **Dir**, también en el área
+  dibujada.
+
+Probado con 2780 anillos inventados, midiendo del 10 al 80 % y en los dos
+sentidos: la diferencia con lo esperado bajó de 18 a 0,3 (mediana, en escala
+0–255). Con 100 %, el valor de fábrica, los resultados no cambian. **Conviene
+volver a calcular la intensidad que se haya hecho con menos de 100 %.**
 
 ---
 

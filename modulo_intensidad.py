@@ -50,6 +50,7 @@ def extraer_intensidad_por_anillo(
     canales: list | None = None,
     porcentaje: float = 1.0,    # fracción del anillo a medir (0-1)
     alineacion: str = "centro", # "ew" | "centro" | "lw"
+    med_a_cor: bool = True,     # sentido del camino
 ) -> list[dict]:
     """
     Extrae B/G/R/Gray Intensity por anillo de forma eficiente en memoria.
@@ -60,6 +61,7 @@ def extraer_intensidad_por_anillo(
 
     signal_progreso: Signal(int, str) de Qt o None. Emite avance por anillo.
     canales: lista de 'B','G','R','Gray' a calcular. None = todos.
+    porcentaje, alineacion: qué parte del anillo se mide (ver `rango_a_medir`).
 
     Devuelve un valor por anillo, en el orden del camino: los mismos anillos,
     en el mismo orden, que los anchos medidos (ver `_tramos_por_anillo`).
@@ -132,34 +134,51 @@ def extraer_intensidad_por_anillo(
                         max(mx, float(vals.max())),
                         cnt + len(vals)]
 
-    def _rango(long_tot):
-        recorte = 1.0 - porcentaje
-        if alineacion == "ew":
-            return 0.0, long_tot * porcentaje
-        elif alineacion == "lw":
-            return long_tot * recorte, long_tot
-        else:
-            m = recorte / 2.0
-            return long_tot * m, long_tot * (1.0 - m)
-
     anillos = _tramos_por_anillo(coordenadas, es_salto)
     for k, tramos in enumerate(anillos):
         largos = [math.hypot(coordenadas[i][0] - coordenadas[i-1][0],
                              coordenadas[i][1] - coordenadas[i-1][1])
                   for i in tramos]
-        long_ini, long_fin = _rango(sum(largos))
+        long_ini, long_fin = rango_a_medir(sum(largos), porcentaje, alineacion,
+                                           med_a_cor)
         acum = _nuevo_acum()
         pos = 0.0
         for i, largo in zip(tramos, largos):
-            # Solo muestrear si el tramo cae dentro del rango válido
-            if pos + largo >= long_ini and pos <= long_fin:
-                _muestrar_segmento(*coordenadas[i-1], *coordenadas[i], acum)
+            # Del tramo, solo la parte que cae dentro del rango
+            t0 = max(0.0, (long_ini - pos) / largo) if largo > 0 else 0.0
+            t1 = min(1.0, (long_fin - pos) / largo) if largo > 0 else 0.0
+            if porcentaje >= 1.0:
+                t0, t1 = 0.0, 1.0
+            if t1 > t0:
+                (x0, y0), (x1, y1) = coordenadas[i-1], coordenadas[i]
+                dx, dy = x1 - x0, y1 - y0
+                xa, ya = (x0 + t0 * dx, y0 + t0 * dy) if t0 > 0 else (x0, y0)
+                xb, yb = (x0 + t1 * dx, y0 + t1 * dy) if t1 < 1 else (x1, y1)
+                _muestrar_segmento(xa, ya, xb, yb, acum)
             pos += largo
         _cerrar_anillo(acum)
         if signal_progreso is not None:
             signal_progreso.emit(int((k + 1) * 100 / len(anillos)),
                                  f"Anillo {k + 1}/{len(anillos)} · banda {banda_px}px")
     return resultados
+
+
+def rango_a_medir(largo: float, porcentaje: float, alineacion: str,
+                  med_a_cor: bool = True) -> tuple[float, float]:
+    """(inicio, fin) de la parte del anillo que se mide, a lo largo del camino.
+
+    `porcentaje` es la fracción del anillo (0-1) y `alineacion` a qué lado
+    queda: "ew" al del leño temprano (médula), "lw" al del tardío (corteza) o
+    "centro". En un radio medido de la corteza a la médula (`med_a_cor` False)
+    el camino empieza por el leño tardío. La usan el cálculo y el dibujo del
+    área, para que se mida lo mismo que se ve.
+    """
+    recorte = largo * (1.0 - porcentaje)
+    if alineacion == "centro":
+        return recorte / 2.0, largo - recorte / 2.0
+    if (alineacion == "ew") == med_a_cor:
+        return 0.0, largo - recorte
+    return recorte, largo
 
 
 def _tramos_por_anillo(coordenadas: list, es_salto: list) -> list[list[int]]:
