@@ -10,6 +10,7 @@ Modo compacto
     ícono, que quedan como están.
 
     El ícono es el símbolo con que ya empieza cada botón («💾 Exp» → «💾»).
+    Si el botón tiene atajo, conserva la letra («📍 Medir (a)» → «📍 a»).
     El código del programa sigue viendo el texto completo: `text()` lo
     devuelve y `setText()` lo guarda, así que nada que dependa del texto
     de un botón cambia de comportamiento.
@@ -23,6 +24,7 @@ Escala
 """
 
 import os
+import re
 import sys
 import unicodedata
 
@@ -67,6 +69,9 @@ ICONOS_COMPACTOS = {
     "📊 Series múltiples vs Crono": "📊vs",
     "📊 Skeleton plot — cofechado visual": "🦴",
 }
+
+# La letra del atajo al final del texto: «📍 Medir (a)». Ver `con_atajo`.
+_LETRA_ATAJO = re.compile(r"^(.*\S)\s+\(([a-z])\)$", re.DOTALL)
 
 _activo = False
 _ventana = None
@@ -219,12 +224,23 @@ def _es_simbolo(tok: str) -> bool:
         unicodedata.category(c)[0] in "LN" for c in tok)
 
 
+def con_atajo(texto: str, atajo: str) -> str:
+    """El texto de un botón con la letra que se aprieta junto con Ctrl:
+    («📍 Medir», «Ctrl+A») → «📍 Medir (a)»."""
+    return f"{texto} ({atajo.rsplit('+', 1)[-1].lower()})"
+
+
 def forma_compacta(texto: str) -> str | None:
     """El ícono de un texto de botón, o None si no tiene.
 
     «💾 Exp» → «💾»; «🍂 EW/LW ▾» → «🍂▾» (conserva la flecha de menú);
     «📂 .wid» → «📂.wid»; «Rehacer ⏩» → «⏩»; «Cancelar», «⚙» o «R» → None.
+    Con atajo, el ícono y su letra: «📍 Medir (a)» → «📍 a».
     """
+    m = _LETRA_ATAJO.match((texto or "").strip())
+    if m:
+        icono = forma_compacta(m.group(1))
+        return f"{icono} {m.group(2)}" if icono else None
     if (texto or "").strip() in ICONOS_COMPACTOS:
         return ICONOS_COMPACTOS[texto.strip()]
     toks = (texto or "").split()

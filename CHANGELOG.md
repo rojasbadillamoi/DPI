@@ -375,6 +375,51 @@ sentidos: la diferencia con lo esperado bajó de 18 a 0,3 (mediana, en escala
 0–255). Con 100 %, el valor de fábrica, los resultados no cambian. **Conviene
 volver a calcular la intensidad que se haya hecho con menos de 100 %.**
 
+## 0.10 La letra del atajo en los botones **[nuevo]**
+
+Los botones de las funciones que se eligen con `Ctrl` muestran su letra:
+`📍 Medir (a)`, `🎯 Seleccionar (r)`, `🔀 Salto (d)`… En modo compacto quedan
+el ícono y la letra: `📍 a`. También la llevan los de los paneles de EW/LW y
+Herramientas, y los que esconden la barra (`h`) y el gráfico (`g`).
+
+## 0.11 Anillos al centro: la serie de referencia y las teclas **[nuevo]**
+
+- **Serie de referencia.** La ventana parte con la que está de maestra en el
+  panel del gráfico y deja elegir otra: un radio medido en la misma imagen, la
+  referencia cargada o un archivo nuevo (`📂 Subir otra…`, que queda también en
+  el gráfico). Debajo dice qué años cubre y avisa si no tiene los anteriores al
+  primer anillo medido, que son los que hacen falta. Antes había una casilla que
+  no decía qué serie era, y si no servía se usaba el promedio sin avisar.
+- **Teclas a la vista.** El cuadro sobre la imagen muestra el resultado con
+  «Enter: aceptar · Esc: cancelar · otro clic: agregar un punto al arco».
+- **Un solo resultado.** El cuadro y la ventana de resultados hacen la misma
+  cuenta. Antes la ventana proponía siempre el promedio simple, aunque se
+  hubiera elegido BAI, RG+BAI o la referencia.
+
+## 0.12 Anillos al centro: errores del cálculo **[error]**
+
+- **Aceptar la estimación corría los años de los anillos medidos.** Con 10
+  anillos faltantes, una serie de 1961–2000 pasaba a 1951–1990 (o a 1971–2010,
+  si se midió desde la corteza). Ahora los años no se tocan: la estimación se
+  guarda con su radio, sigue ahí al reabrir la imagen y va en el archivo
+  auxiliar del `.rwl`. **Si aceptaste una estimación con una versión anterior,
+  revisa los años de ese radio.**
+- **El radio del arco** salía mal casi siempre (en 3644 de 3760 arcos
+  inventados, y en otros 113 el arco se daba por imposible). El centro estaba
+  bien, y con él la distancia a la médula; pero los anillos con que se calcula
+  el ancho promedio podían no ser los que están junto al arco.
+- **La referencia** se llevaba a la escala del radio con su promedio general;
+  ahora, con los mismos años que se comparan.
+- **La tendencia** se extrapolaba hacia la corteza en los radios medidos desde
+  la médula.
+- **Por DAP**, los tramos con límite EW/LW o quiebre no se descontaban de lo
+  medido.
+- **El archivo auxiliar** de un radio terminado se escribía con el código y la
+  estimación del que estaba en progreso.
+
+En una rodela inventada a la que le faltan 10 anillos, la referencia da ahora
+10 en los dos sentidos, y el `.rwl` sale idéntico antes y después de aceptar.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

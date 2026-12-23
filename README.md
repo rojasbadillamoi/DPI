@@ -64,6 +64,7 @@ El visor central de DPI permite trabajar con imágenes PNG, JPG y TIFF de cualqu
 | Modo | Atajo | Descripción |
 |---|---|---|
 | 📍 Medir | `Ctrl+A` | Clic izquierdo para añadir límites de anillo. Clic derecho para insertar un salto. |
+| 🎯 Seleccionar | `Ctrl+R` | Selecciona puntos ya marcados. |
 | 🔀 Salto | `Ctrl+D` | Marca una discontinuidad en el camino (no cuenta como anillo). |
 | ⊘ Quiebre | `Ctrl+E` | Delimita un espacio intra-anillo: se suma la distancia pero no cierra el anillo. |
 | ➕ Insertar | `Ctrl+W` | Inserta un nuevo punto sobre un segmento ya trazado. |
@@ -82,7 +83,7 @@ El visor central de DPI permite trabajar con imágenes PNG, JPG y TIFF de cualqu
 - **Gráfico en vivo con crosshair**: el gráfico de anchuras se actualiza en tiempo real mientras se mide. Al pasar el mouse por encima, un crosshair muestra el año y los valores de todas las series visibles. Al hacer clic en el gráfico, la imagen se centra automáticamente en el anillo correspondiente con un indicador visual transitorio.
 - **Múltiples radios por imagen**: permite guardar varios radios medidos sobre la misma imagen (p. ej. A, B, C de la misma sección), visualizarlos superpuestos con colores distintos y editarlos de forma independiente. Un clic en la leyenda del gráfico oculta una serie y sus correlaciones, para comparar un solo radio con la maestra.
 - **Exportar todo**: guarda todos los radios terminados de una vez, cada uno en su propio archivo con el identificador que se le dio, o todos juntos en un `.rwl` (una serie por radio) o en un Excel o CSV (una columna por radio).
-- **Pantallas pequeñas**: `🤏 Compacto` deja solo los íconos de botones y pestañas (el nombre aparece al dejar el mouse encima), y `🔍 100 %` agranda o achica todo el programa, de 75 % a 200 %.
+- **Pantallas pequeñas**: `🤏 Compacto` deja solo los íconos de botones y pestañas, con la letra del atajo en los que tienen (el nombre aparece al dejar el mouse encima), y `🔍 100 %` agranda o achica todo el programa, de 75 % a 200 %.
 - **Persistencia automática del progreso**: el estado de medición se guarda automáticamente en un archivo sidecar oculto junto a la imagen y se restaura al volver a abrirla.
 - **Historial deshacer/rehacer**: hasta 50 pasos (`Ctrl+Z` / `Ctrl+Y`).
 - **Tooltip por año**: al pasar el cursor sobre un punto marcado en la imagen, aparece el año asignado.
@@ -197,9 +198,9 @@ Para tarugos rectos donde no hay curvatura visible, el usuario ingresa el diáme
 
 **3. Serie de referencia**
 
-En lugar de asumir un ancho constante para los anillos no visibles, escala el crecimiento relativo de una serie de referencia ya cargada en el mismo período. Esto produce estimaciones más realistas cuando la cronología de referencia está cofechada con la muestra.
+En lugar de asumir un ancho constante para los anillos no visibles, escala el crecimiento relativo de una serie de referencia en los años que faltan. Parte con la maestra del panel del gráfico y se puede cambiar por un radio medido en la imagen, la referencia cargada o un archivo nuevo. Esto produce estimaciones más realistas cuando la cronología de referencia está cofechada con la muestra.
 
-El resultado (`pith_offset`) ajusta retroactivamente el año de médula y se guarda en el sidecar. La operación es completamente deshacible con el botón `↩ Deshacer estimación`.
+El resultado (`pith_offset`) se guarda con el radio y en el sidecar, sin cambiar los años de los anillos medidos. La operación es completamente deshacible con el botón `↩ Deshacer estimación`.
 
 ---
 
@@ -411,21 +412,18 @@ En la barra superior:
 ### 6. Estimar médula faltante (opcional)
 
 1. `🔧 Herramientas → 🎯 Anillos al centro` (`Ctrl+P`).
-2. Elegir método en el diálogo: arco (≥3 clics), DAP manual o serie de referencia.
-3. Confirmar con `Enter`. El año de médula se ajusta automáticamente.
+2. Elegir método en el diálogo: arco (≥3 clics) o DAP manual, y la serie de referencia si se quiere usar una.
+3. Confirmar con `Enter`. Los anillos medidos conservan sus años.
 4. Para deshacer: `↩ Deshacer estimación`.
 
 ### 6 bis. Guardar la estimación de médula
 
-El cálculo **no se guarda solo**. Tras marcar los puntos, pulsa `ENTER` o el
-botón **📐 Ver resultado** para abrir el cuadro con los métodos, el rango de
-incertidumbre y el botón de aplicar. Si cambias de herramienta con un cálculo
-pendiente, el programa pregunta antes de descartarlo.
+El cálculo **no se guarda solo**. Tras marcar los puntos, pulsa `Enter` para
+abrir la ventana con los métodos, el rango de incertidumbre y el valor
+propuesto, y `Aceptar` para guardarlo con el radio.
 
-Con **📄 Guardar estimación** se exporta a un Excel aparte, con una hoja de
-resumen y otra con un anillo estimado por fila. **No entra en el `.rwl`**: ese
-archivo lleva anchos medidos, y meter anillos estimados contaminaría el
-cofechado.
+**No entra en el `.rwl`**: ese archivo lleva anchos medidos, y meter anillos
+estimados contaminaría el cofechado.
 
 ### 7. Exportar
 
@@ -478,6 +476,7 @@ Con la serie y una cronología de referencia cargadas:
 | Atajo | Acción |
 |---|---|
 | `Ctrl+A` | Modo Medir |
+| `Ctrl+R` | Modo Seleccionar |
 | `Ctrl+D` | Modo Salto |
 | `Ctrl+E` | Modo Quiebre intra-anillo |
 | `Ctrl+W` | Modo Insertar punto en segmento |

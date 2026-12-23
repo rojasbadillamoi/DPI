@@ -27,7 +27,8 @@ Arriba a la derecha, junto a las pestañas, hay dos controles que sirven en
 todas:
 
 - `🤏 Compacto` deja solo los íconos de los botones y de las pestañas. El
-  nombre de cada uno aparece al dejar el mouse encima. Las ventanas que se
+  nombre de cada uno aparece al dejar el mouse encima, y los que tienen atajo
+  conservan su letra (`📍 a` es `Ctrl+A`). Las ventanas que se
   abren un momento —diálogos y los paneles que se despliegan, como el de
   `🔧 Herramientas`— conservan sus palabras. El programa recuerda el modo para
   la próxima vez.
@@ -137,7 +138,8 @@ médula a corteza o al revés; el ancla deja que extiendas en las dos direccione
 
 ![Barra de modos, puntos marcados y menú de herramientas](manual/02-marcado.png)
 
-Los modos que vas a usar de verdad:
+Los modos que vas a usar de verdad. La letra entre paréntesis de cada botón,
+como en `📍 Medir (a)`, es la que se aprieta junto con `Ctrl`:
 
 | Modo | Atajo | Cuándo |
 |---|---|---|
@@ -352,18 +354,29 @@ Cuántos anillos hay entre el primer anillo que mediste y el centro real.
 - **Arco**: marcas 3 o más puntos sobre la curvatura interna visible. Ajusta el
   círculo por mínimos cuadrados y te muestra el centro en vivo mientras marcas.
 - **DAP manual**: para tarugos rectos sin curvatura. Ingresas el diámetro.
-- **Serie de referencia**: escala el crecimiento de una serie ya cargada en vez
-  de suponer ancho constante. Es el más realista cuando tienes una referencia
-  cofechada.
 
-> **El cálculo no se guarda solo.** Al terminar de marcar, aprieta `ENTER` o
-> **📐 Ver resultado** para abrir el cuadro con el rango de incertidumbre y el
-> botón de aplicar. Si cambias de herramienta con un cálculo pendiente, el
-> programa pregunta antes de descartarlo.
+En la misma ventana eliges cómo pasar de milímetros a anillos: con el ancho de
+los anillos medidos junto al arco (RG, BAI o el promedio de los dos) o con una
+**serie de referencia**, que usa el crecimiento de los años que faltan en vez de
+suponer un ancho constante. Es lo más realista cuando tienes una referencia
+cofechada.
 
-Con **📄 Guardar estimación** se exporta a un Excel aparte. **No entra al
+La referencia es la que está de **Maestra en el panel del gráfico**. Si quieres
+otra, elígela en la lista: un radio ya medido en la imagen, la referencia
+cargada o un archivo nuevo con `📂 Subir otra…`. Debajo de la lista dice qué
+años cubre; si no tiene los anteriores a tu primer anillo, no sirve para estimar
+y se usa el otro método.
+
+> **El cálculo no se guarda solo.** Al terminar de marcar, aprieta `Enter`: se
+> abre la ventana con todos los métodos, el rango de incertidumbre y el valor
+> propuesto, que puedes cambiar. `Aceptar` lo guarda; `Esc` sobre la imagen lo
+> cancela.
+
+La estimación queda guardada con el radio y en el archivo auxiliar que acompaña
+al `.rwl`. **Los anillos medidos conservan sus años y los estimados no entran al
 `.rwl`**, y es a propósito: ese archivo lleva anchos medidos, y meter anillos
-estimados contaminaría el cofechado de toda la colección.
+estimados contaminaría el cofechado de toda la colección. Para borrarla,
+`🔧 Herramientas → ↩ Deshacer estimación`.
 
 ---
 
@@ -862,13 +875,14 @@ figura quedan guardadas, así que la segunda figura sale con dos clics.
 
 ## Atajos
 
-**Modos:** `Ctrl+A` medir · `Ctrl+D` salto · `Ctrl+E` quiebre · `Ctrl+W`
+**Modos:** `Ctrl+A` medir · `Ctrl+R` seleccionar · `Ctrl+D` salto · `Ctrl+E` quiebre · `Ctrl+W`
 insertar · `Ctrl+S` mover · `Ctrl+X` borrar · `Ctrl+L` EW/LW · `Ctrl+Q`
 anomalías · `Ctrl+P` médula
 
 **Edición:** `Ctrl+Z` deshacer · `Ctrl+Y` rehacer
 
-**Vista:** `Ctrl+B` vista dividida · `1`–`5` canal RGB/R/G/B/Gris · `Ctrl+I`
+**Vista:** `Ctrl+H` esconder la barra · `Ctrl+G` esconder el gráfico · `Ctrl+B`
+vista dividida · `1`–`5` canal RGB/R/G/B/Gris · `Ctrl+I`
 negativo · rueda del ratón zoom · botón central pan
 
 **Informe de COFECHA:** `Ctrl++` y `Ctrl+−` letra más grande o más chica ·

@@ -43,6 +43,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSettings, QEvent
 from estilos import SECUNDARIO_QSS, color_secundario
 import json_seguro as _js
 import estilos_graficos as _gr
+import modulo_interfaz as _ui
 from modulo_codatacion import leer_archivo_tucson, leer_wid
 from modulo_autodeteccion import (
     cargar_perfiles, guardar_perfiles,
@@ -53,6 +54,7 @@ from modulo_autodeteccion import (
 from modulo_intensidad import (
     extraer_intensidad_por_anillo,
     rango_a_medir,
+    _tramos_por_anillo,
     escribir_rwl_intensidad,
     DialogoConfigBI,
     DialogoGuardarBI,
@@ -2600,128 +2602,34 @@ class VistaInteractiva(QGraphicsView):
                 linea_radio.setZValue(902)
                 self._items_pith_extras.append(linea_radio)
 
-            # ── Estimación de anillos (RG / BAI / Promedio) ──
-            # El usuario elige el método en el diálogo. RG es el default
-            # (estándar usado por CooRecorder). BAI y Promedio están
-            # disponibles para mayor precisión según Altman et al. (2016).
-            #
-            # Lógica común (anillos de referencia):
-            #   1. Encontrar el anillo medido geométricamente más cercano
-            #      al arco marcado (su distancia al centro del fit es la
-            #      más parecida al radio del fit).
-            #   2. Desde ese anillo "ancla", tomar exactamente N anillos
-            #      contando HACIA LA CORTEZA (N = `_pith_n_int`).
-            #   3. Los anchos de esos N anillos son la referencia.
-            #
-            # RG: n = distancia_faltante / promedio_ancho
-            # BAI: n = (π × distancia²) / mean_BAI_referencia
-            #      donde mean_BAI_ref se calcula con las distancias
-            #      absolutas de los anillos al centro del fit (que ahora
-            #      conocemos).
-            # Promedio: (n_rg + n_bai) / 2
-            n_est = None
-            mean_w_mm = None
-            n_used = 0
-            n_rg = None
-            n_bai = None
+            # ── Estimación de anillos ──
+            # La misma cuenta que después muestra la ventana de resultados
+            # (`_estimar_pith`), así lo que se acepta es lo que se ve aquí.
+            res = {}
             try:
-                pestana = self._pestana
-                n_int_user = getattr(pestana, '_pith_n_int', 5)
-                metodo_calc = getattr(pestana, '_pith_metodo_calculo', 'rg')
-                dm = pestana.datos_medidos
-
-                if dm and len(coords) >= 2:
-                    # Paso 1: anillo medido más cercano al arco marcado
-                    distancias_coord = [
-                        math.hypot(coords[i][0] - cx, coords[i][1] - cy)
-                        for i in range(len(coords))
-                    ]
-                    diferencias = [abs(d - radio) for d in distancias_coord]
-                    idx_anchor = diferencias.index(min(diferencias))
-
-                    # Paso 2: tomar N anillos hacia corteza
-                    max_idx_dm = len(dm) - 1
-                    if med_a_cor:
-                        start = min(idx_anchor, max_idx_dm)
-                        end = min(start + n_int_user, max_idx_dm + 1)
-                        indices = list(range(start, end))
-                    else:
-                        start = max(0, min(idx_anchor, max_idx_dm))
-                        end_back = max(-1, start - n_int_user)
-                        indices = list(range(start, end_back, -1))
-
-                    # Paso 3: anchos de referencia
-                    anchos_ref = [
-                        dm[i]["ancho_mm"] for i in indices
-                        if 0 <= i <= max_idx_dm and dm[i]["ancho_mm"] > 0
-                    ]
-
-                    if anchos_ref:
-                        mean_w_mm = sum(anchos_ref) / len(anchos_ref)
-                        n_used = len(anchos_ref)
-
-                        # ── Cálculo RG ──
-                        if mean_w_mm > 0:
-                            n_rg = missing_mm / mean_w_mm
-
-                        # ── Cálculo BAI ──
-                        # Para BAI necesitamos la distancia del anillo ancla
-                        # al centro del fit (posición absoluta desde la médula).
-                        # Ahora SÍ podemos calcularlo porque tenemos cx, cy.
-                        # No tenemos el problema de dependencia circular que
-                        # mencionaba antes.
-                        r_anchor_mm = distancias_coord[idx_anchor] / self.pixeles_por_mm
-                        sum_w_ref = sum(anchos_ref)
-                        r_outer_ref_mm = r_anchor_mm + sum_w_ref
-                        # Área basal total cubierta por los N anillos de
-                        # referencia (en mm²)
-                        ba_total_ref_mm2 = math.pi * (
-                            r_outer_ref_mm**2 - r_anchor_mm**2)
-                        mean_bai_mm2 = ba_total_ref_mm2 / len(anchos_ref)
-                        # Área basal faltante = disco de radio missing_mm
-                        # (desde el centro hasta p_inner)
-                        ba_faltante_mm2 = math.pi * missing_mm**2
-                        if mean_bai_mm2 > 0:
-                            n_bai = ba_faltante_mm2 / mean_bai_mm2
-
-                        # ── Selección final según método ──
-                        if metodo_calc == "rg":
-                            n_est = n_rg
-                        elif metodo_calc == "bai":
-                            n_est = n_bai
-                        elif metodo_calc == "promedio":
-                            if n_rg is not None and n_bai is not None:
-                                n_est = (n_rg + n_bai) / 2.0
-                            elif n_rg is not None:
-                                n_est = n_rg
-                            else:
-                                n_est = n_bai
-                        else:
-                            n_est = n_rg  # fallback
-            except Exception:
-                pass
-
-            # Etiqueta del método usado (para el HUD)
-            etiqueta_metodo = {
-                "rg": "RG",
-                "bai": "BAI",
-                "promedio": "Promedio RG+BAI"
-            }.get(getattr(self._pestana, '_pith_metodo_calculo', 'rg'), 'RG')
+                res = self._pestana._estimar_pith(missing_mm, (cx, cy), radio)
+            except Exception as exc:
+                logger.warning("No se pudieron estimar los anillos al centro: %s", exc)
+            n_est = res.get("n_elegido")
 
             # Construir texto del HUD según calidad del resultado
+            teclas = ("<b>Enter</b>: aceptar  ·  <b>Esc</b>: cancelar  ·  "
+                      "otro clic: agregar un punto al arco")
+            hud_color = "#FF8C00"
             if fit_degenerado:
                 hud_text = (
                     "⚠ Estimación no confiable. "
                     "Los puntos parecen estar casi en línea recta. "
                     "Marca puntos formando un arco más curvado."
                 )
+                teclas = ("Otro clic: agregar un punto al arco  ·  "
+                          "<b>Esc</b>: cancelar y empezar de nuevo")
                 hud_color = "#FF6B6B"
             elif n_est is None:
                 hud_text = (
                     f"📏 Distancia p_inner → médula: {missing_mm:.1f} mm "
                     f"(necesitas anillos medidos para estimar cantidad)"
                 )
-                hud_color = "#FF8C00"
             elif n_est > 500:
                 hud_text = (
                     f"⚠ {missing_mm:.0f} mm → ≈{round(n_est)} anillos. "
@@ -2729,20 +2637,20 @@ class VistaInteractiva(QGraphicsView):
                 )
                 hud_color = "#FF6B6B"
             else:
-                # Texto principal con el método elegido + comparación si
-                # se calcularon los otros dos
-                comparacion = ""
-                if n_rg is not None and n_bai is not None:
-                    comparacion = (
-                        f"  ·  RG: {round(n_rg)}  ·  BAI: {round(n_bai)}"
-                    )
+                nombre_ref = self._pestana._pith_ref[0]
+                etiqueta = {"rg": "RG", "bai": "BAI", "promedio": "Promedio RG+BAI",
+                            "referencia": f"referencia {nombre_ref}"}[res["elegido"]]
+                otros = f"RG: {round(res['n_media'])}  ·  BAI: {round(res['n_bai'])}"
+                if nombre_ref and res["n_referencia"] is None:
+                    otros += f"  ·  {nombre_ref} no tiene los años que faltan"
                 hud_text = (
-                    f"🪵 Faltan ≈{round(n_est)} anillos [{etiqueta_metodo}]  ·  "
-                    f"Distancia: {missing_mm:.1f} mm  "
-                    f"(promedio anillo: {mean_w_mm:.2f} mm  ·  "
-                    f"radio arco: {radio_fit_mm:.1f} mm{comparacion})"
+                    f"🪵 Faltan ≈{round(n_est)} anillos [{etiqueta}]  ·  "
+                    f"Distancia: {missing_mm:.1f} mm<br>"
+                    f"{otros}  ·  promedio anillo: {res['ancho_medio']:.2f} mm  ·  "
+                    f"radio arco: {radio_fit_mm:.1f} mm"
                 )
-                hud_color = "#FF8C00"
+            hud_text = (f"<div align='center'>{hud_text}<br>"
+                        f"<span style='color:white;'>{teclas}</span></div>")
 
             # Mostrar en HUD del viewport
             self._actualizar_hud_pith(hud_text, hud_color)
@@ -3170,8 +3078,10 @@ class VistaInteractiva(QGraphicsView):
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 try:
                     self._pestana._confirmar_estimacion_pith()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.exception("Falló la estimación de anillos al centro")
+                    self._pestana.label_estado.setText(
+                        f"⚠ No se pudo terminar la estimación: {exc}")
                 return
             if event.key() == Qt.Key.Key_Escape:
                 self._limpiar_items_pith()
@@ -4320,7 +4230,9 @@ class PestanaImagen(QWidget):
         self._especie_activa: str = next(iter(self._perfiles_especie))
         # Estimación de médula
         self._pith_estimacion: dict | None = None
-        self._pith_undo: dict | None = None
+        # Radio al que pertenece `_ultima_ruta_exportada`; None, el que está en
+        # progreso
+        self._ultimo_radio_exportado: str | None = None
         # Blue/Red/Green Intensity
         self._bi_datos: list[dict] = []    # resultados por anillo
         self._bi_banda: int = 30           # banda de muestreo en px (estándar CooRecorder)
@@ -4332,7 +4244,8 @@ class PestanaImagen(QWidget):
         self._items_banda_bi: list = []    # marcadores de banda en la imagen
         self._pith_metodo: str = "arco"
         self._pith_n_int: int = 5
-        self._pith_usar_ref: bool = False
+        # Referencia elegida para el cálculo: (nombre, serie por año)
+        self._pith_ref: tuple[str | None, pd.Series | None] = (None, None)
         self._pith_dap_mm: float = 200.0
         self._pith_metodo_calculo: str = "rg"  # 'rg', 'bai', o 'promedio'
 
@@ -4373,7 +4286,7 @@ class PestanaImagen(QWidget):
         layout.addWidget(self._panel_herramientas)
 
         # Botón colapsar barra de herramientas
-        self._btn_toggle_barra = QPushButton("🔼 Herramientas")
+        self._btn_toggle_barra = QPushButton(_ui.con_atajo("🔼 Herramientas", "Ctrl+H"))
         self._btn_toggle_barra.setFixedHeight(18)
         self._btn_toggle_barra.setStyleSheet(
             "QPushButton{font-size:10px; padding:0px 6px; border:none; "
@@ -4399,17 +4312,15 @@ class PestanaImagen(QWidget):
         visible = self._panel_herramientas.isVisible()
         self._panel_herramientas.setVisible(not visible)
         # not visible = nuevo estado: True=ahora visible, False=ahora oculto
-        self._btn_toggle_barra.setText(
-            "🔼 Herramientas" if not visible else "🔽 Herramientas"
-        )
+        self._btn_toggle_barra.setText(_ui.con_atajo(
+            "🔼 Herramientas" if not visible else "🔽 Herramientas", "Ctrl+H"))
 
     def _toggle_grafico(self):
         """Muestra/oculta el panel del gráfico."""
         visible = self._panel_codatacion.isVisible()
         self._panel_codatacion.setVisible(not visible)
-        self._btn_toggle_grafico.setText(
-            "🔼 Gráfico" if not visible else "🔽 Gráfico"
-        )
+        self._btn_toggle_grafico.setText(_ui.con_atajo(
+            "🔼 Gráfico" if not visible else "🔽 Gráfico", "Ctrl+G"))
 
     def _toggle_split_view(self):
         """Activa o desactiva la vista dividida."""
@@ -4503,7 +4414,7 @@ class PestanaImagen(QWidget):
         ]
         for texto, modo, atajo, tooltip in botones_visibles:
             bg, bg_hover = _btn_colores[modo]
-            btn = QPushButton(texto)
+            btn = QPushButton(_ui.con_atajo(texto, atajo))
             btn.setCheckable(True)
             # MODO_SELECCIONAR usa color amarillo claro: el texto blanco no
             # contrasta bien, así que aplicamos texto NEGRO en lugar de blanco.
@@ -4543,7 +4454,7 @@ class PestanaImagen(QWidget):
         pe_layout.setContentsMargins(8, 8, 8, 8)
         pe_layout.setSpacing(4)
 
-        btn_ewlw_marcar = QPushButton("🍂 Marcar EW/LW")
+        btn_ewlw_marcar = QPushButton(_ui.con_atajo("🍂 Marcar EW/LW", "Ctrl+L"))
         btn_ewlw_marcar.setCheckable(True)
         btn_ewlw_marcar.setToolTip("Marcar límite Earlywood/Latewood (Ctrl+L)")
         btn_ewlw_marcar.clicked.connect(
@@ -4589,13 +4500,13 @@ class PestanaImagen(QWidget):
         ph_layout.setSpacing(4)
 
         fila_undo = QHBoxLayout()
-        self.btn_deshacer = QPushButton("⏪ Deshacer")
+        self.btn_deshacer = QPushButton(_ui.con_atajo("⏪ Deshacer", "Ctrl+Z"))
         self.btn_deshacer.setStyleSheet("background-color:#d9534f; color:white;")
         self.btn_deshacer.setToolTip("Deshacer (Ctrl+Z)")
         self.btn_deshacer.clicked.connect(self._deshacer)
         QShortcut(QKeySequence("Ctrl+Z"), self).activated.connect(self._deshacer)
         fila_undo.addWidget(self.btn_deshacer)
-        self.btn_rehacer = QPushButton("Rehacer ⏩")
+        self.btn_rehacer = QPushButton(_ui.con_atajo("⏩ Rehacer", "Ctrl+Y"))
         self.btn_rehacer.setStyleSheet("background-color:#5bc0de; color:white;")
         self.btn_rehacer.setToolTip("Rehacer (Ctrl+Y)")
         self.btn_rehacer.clicked.connect(self._rehacer)
@@ -4605,7 +4516,7 @@ class PestanaImagen(QWidget):
         ph_layout.addWidget(self._crear_separador())
 
         fila_anom = QHBoxLayout()
-        self.btn_anomalia = QPushButton("🔴 Anomalías")
+        self.btn_anomalia = QPushButton(_ui.con_atajo("🔴 Anomalías", "Ctrl+Q"))
         self.btn_anomalia.setCheckable(True)
         self.btn_anomalia.setToolTip("Modo anomalías (Ctrl+Q)")
         self.btn_anomalia.clicked.connect(
@@ -4625,7 +4536,7 @@ class PestanaImagen(QWidget):
         ph_layout.addWidget(self._crear_separador())
 
         fila_pith = QHBoxLayout()
-        self.btn_pith = QPushButton("🎯 Anillos al centro")
+        self.btn_pith = QPushButton(_ui.con_atajo("🎯 Anillos al centro", "Ctrl+P"))
         self.btn_pith.setCheckable(True)
         self.btn_pith.setToolTip("Estimar anillos faltantes (Ctrl+P)")
         self.btn_pith.setStyleSheet(
@@ -4750,9 +4661,9 @@ class PestanaImagen(QWidget):
         # Negativo: invierte la imagen que se ve, nunca la que se mide. En
         # algunas maderas el límite del anillo se distingue mejor claro sobre
         # oscuro, y con el canal azul es la vista habitual de Blue Intensity.
-        self._chk_negativo = QCheckBox("◑ Negativo  (Ctrl+I)")
+        self._chk_negativo = QCheckBox(_ui.con_atajo("◑ Negativo", "Ctrl+I"))
         self._chk_negativo.setToolTip(
-            "Invierte los tonos de la imagen en pantalla.\n"
+            "Invierte los tonos de la imagen en pantalla (Ctrl+I).\n"
             "Solo cambia lo que se ve: la autodetección, EW/LW y la\n"
             "intensidad siguen leyendo la imagen original.")
         self._chk_negativo.toggled.connect(lambda _: self._aplicar_banda_actual())
@@ -4764,7 +4675,7 @@ class PestanaImagen(QWidget):
         # ══════════════════════════════════════════════════════════════════
         # Vista dividida
         barra.addSpacing(6)
-        self._btn_split = QPushButton("◫ Ventana")
+        self._btn_split = QPushButton(_ui.con_atajo("◫ Ventana", "Ctrl+B"))
         self._btn_split.setCheckable(True)
         self._btn_split.setStyleSheet(
             "QPushButton{background-color:#555; color:white; font-weight:bold; "
@@ -4915,7 +4826,7 @@ class PestanaImagen(QWidget):
         splitter.addWidget(splitter_sup)
 
         # -- Botón colapsar gráfico --
-        self._btn_toggle_grafico = QPushButton("🔼 Gráfico")
+        self._btn_toggle_grafico = QPushButton(_ui.con_atajo("🔼 Gráfico", "Ctrl+G"))
         self._btn_toggle_grafico.setFixedHeight(18)
         self._btn_toggle_grafico.setStyleSheet(
             "QPushButton{font-size:10px; padding:0px 6px; border:none; "
@@ -5937,6 +5848,8 @@ class PestanaImagen(QWidget):
             self.datos_medidos.pop()
 
         if n == 0:
+            if self._pith_estimacion:
+                self._poner_estimacion_pith(None)  # se borró el radio entero
             self.label_estado.setText("Listo para el primer anillo.")
         else:
             med_a_cor = self.combo_dir.currentIndex() == 0
@@ -6012,6 +5925,7 @@ class PestanaImagen(QWidget):
             self.lbl_nombre_maestra.setStyleSheet("color:#5bc0de; font-weight:bold;")
             self.btn_eliminar_maestra.setEnabled(True)
             self._actualizar_grafico_rt()
+            self._seleccionar_maestra_externa()
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Error", f"No se pudo leer el archivo .wid:\n{exc}")
 
@@ -6878,6 +6792,12 @@ class PestanaImagen(QWidget):
             "anio_corteza": self.spin_corteza.value(),
             "dir_idx": self.combo_dir.currentIndex(),
         }
+        # La estimación de médula es de este radio, no del que venga después
+        if self._pith_estimacion:
+            self.caminos_guardados[nombre]["pith"] = self._pith_estimacion
+            self._poner_estimacion_pith(None)
+        if self._ultimo_radio_exportado is None:
+            self._ultimo_radio_exportado = nombre
         item = QListWidgetItem(nombre)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked)
@@ -6958,6 +6878,9 @@ class PestanaImagen(QWidget):
         # otros radios guardados que compartieran refs (legacy data).
         self.datos_medidos = copy.deepcopy(datos["datos_medidos"])
         self.vista.cargar_camino_activo(datos["coords"], datos["es_salto"])
+        self._poner_estimacion_pith(datos.get("pith"))
+        if self._ultimo_radio_exportado == nombre:
+            self._ultimo_radio_exportado = None
 
         if nombre in self.vista.items_caminos_inactivos:
             # Remover TODOS los items del radio inactivo, incluyendo los
@@ -7299,6 +7222,7 @@ class PestanaImagen(QWidget):
             return QMessageBox.warning(self, "Error", "No se encontraron coordenadas válidas.")
 
         self.vista.limpiar_historial()
+        self._poner_estimacion_pith(None)  # era del radio que se reemplaza
         ppm_antes = self.vista.pixeles_por_mm
         self.vista.pixeles_por_mm = dpi_pos / MM_POR_PULGADA
         self.vista.coordenadas_anillos = coords_px
@@ -7540,6 +7464,8 @@ class PestanaImagen(QWidget):
                     "codigo": self.input_codigo.text(),
                 },
             }
+            if self._pith_estimacion:
+                datos["camino_activo"]["pith"] = self._pith_estimacion
             if getattr(self, "_estado_excentricidad", None):
                 datos["excentricidad"] = self._estado_excentricidad
             _js.guardar_json(self._ruta_json(), datos, indent=None)
@@ -7586,6 +7512,7 @@ class PestanaImagen(QWidget):
                 self.spin_medula.setValue(activo.get("anio_medula", activo.get("anio_inicio", 0)))
                 self.spin_corteza.setValue(activo.get("anio_corteza", activo.get("anio_actual", 0)))
                 self.datos_medidos = activo.get("datos_medidos", [])
+                self._poner_estimacion_pith(activo.get("pith"))
                 self.vista.limpiar_historial()
                 self.vista.cargar_camino_activo(
                     activo.get("coordenadas", []), activo.get("es_salto", [])
@@ -7687,7 +7614,9 @@ class PestanaImagen(QWidget):
             QMessageBox.information(self, "Éxito", f"Exportado a:\n{ruta}")
             # Guardar sidecar junto al .rwl
             self._ultima_ruta_exportada = ruta
-            self._guardar_sidecar_anom(ruta)
+            self._ultimo_radio_exportado = (
+                None if seleccion == EN_PROGRESO else seleccion)
+            self._guardar_sidecar_anom()
         except Exception as exc:
             logger.error("Error al exportar: %s", exc)
             QMessageBox.critical(self, "Error", f"Fallo al exportar:\n{exc}")
@@ -7987,12 +7916,16 @@ class PestanaImagen(QWidget):
             self.btn_pith.setChecked(False)
             return
 
-        tiene_ref = (self.serie_maestra is not None
-                     and not self.serie_maestra.empty)
+        def _cargar():
+            antes = self.serie_maestra
+            self._cargar_serie_maestra()
+            return self.serie_maestra is not antes
 
         dlg = DialogoMetodoPith(
-            tiene_referencia=tiene_ref,
             n_anillos_disponibles=n_disponibles,
+            anio_primero=min(d["anio"] for d in self.datos_medidos),
+            referencias=self._referencias_para_pith,
+            cargar=_cargar,
             parent=self,
         )
         if dlg.exec() != DialogoMetodoPith.DialogCode.Accepted:
@@ -8001,7 +7934,7 @@ class PestanaImagen(QWidget):
 
         self._pith_metodo    = dlg.metodo
         self._pith_n_int     = dlg.n_internos
-        self._pith_usar_ref  = dlg.usar_referencia
+        self._pith_ref       = dlg.referencia
         self._pith_dap_mm    = dlg.dap_mm
         self._pith_metodo_calculo = dlg.metodo_calculo  # 'rg', 'bai', 'promedio'
 
@@ -8015,6 +7948,69 @@ class PestanaImagen(QWidget):
             self.btn_pith.setChecked(False)
             self._calcular_pith_por_dap()
 
+    def _referencias_para_pith(self):
+        """Series que pueden servir de referencia para los anillos al centro.
+
+        Devuelve (lista, propuesta): (nombre para mostrar, nombre, serie por
+        año) de la referencia cargada en el panel del gráfico y de los otros
+        radios de la imagen, y la posición de la que está de maestra en ese
+        panel. El radio en progreso no va: no tiene los años que le faltan. Si
+        es él quien está de maestra, se propone la referencia cargada.
+        """
+        refs, elegida = [], self.combo_maestra.currentText()
+        propuesta = -1
+        if self.serie_maestra is not None and not self.serie_maestra.empty:
+            col = ("Ancho_mm" if "Ancho_mm" in self.serie_maestra.columns
+                   else self.serie_maestra.columns[0])
+            serie = self.serie_maestra[col].dropna()
+            if not serie.empty:
+                refs.append((f"{self.nombre_maestra} (cargada en el gráfico)",
+                             self.nombre_maestra, serie))
+                propuesta = 0
+        for nombre, datos in self.caminos_guardados.items():
+            dm = datos.get("datos_medidos") or []
+            if not dm:
+                continue
+            serie = pd.Series([d["ancho_mm"] for d in dm],
+                              index=[int(d["anio"]) for d in dm]).sort_index()
+            if nombre == elegida:
+                propuesta = len(refs)
+            refs.append((f"{nombre} (radio medido)", nombre, serie))
+        return refs, propuesta
+
+    def _estimar_pith(self, distancia_mm: float, centro=None,
+                      radio_px: float | None = None) -> dict:
+        """Estimación de los anillos que faltan hasta la médula.
+
+        Usa N anillos medidos contados hacia la corteza: desde el arco
+        marcado (`centro` y `radio_px`), o los más internos si no hay arco.
+        Devuelve lo de `estimar_anillos_faltantes` más "anchos_usados".
+        """
+        med_a_cor = self.combo_dir.currentIndex() == 0
+        # De la médula a la corteza, sea cual sea el sentido del radio
+        dm = self.datos_medidos if med_a_cor else self.datos_medidos[::-1]
+        salto, radio_mm = 0, None
+        if centro is not None and radio_px:
+            coords = self.vista.coordenadas_anillos
+            dist = [math.hypot(x - centro[0], y - centro[1]) for x, y in coords]
+            tramos = _tramos_por_anillo(coords, self.vista.es_salto)
+            if len(tramos) == len(dm):
+                # Punto del borde interno de cada anillo, desde la médula
+                internos = ([t[0] - 1 for t in tramos] if med_a_cor
+                            else [t[-1] for t in tramos[::-1]])
+                salto = min(range(len(internos)),
+                            key=lambda k: abs(dist[internos[k]] - radio_px))
+                radio_mm = dist[internos[salto]] / self.vista.pixeles_por_mm
+        anchos = [d["ancho_mm"] for d in dm[salto:salto + self._pith_n_int]]
+        res = estimar_anillos_faltantes(
+            distancia_mm, anchos,
+            anio_primero=dm[0]["anio"] if dm else None,
+            serie_ref=self._pith_ref[1], salto=salto, radio_interno_mm=radio_mm,
+            metodo_calculo=self._pith_metodo_calculo)
+        if res:
+            res["anchos_usados"] = [a for a in anchos if a > 0]
+        return res
+
     def _calcular_pith_por_dap(self):
         """Calcula la distancia faltante usando el DAP ingresado."""
         radio_mm    = self._pith_dap_mm / 2.0
@@ -8027,11 +8023,10 @@ class PestanaImagen(QWidget):
             return
 
         coords = self.vista.coordenadas_anillos
-        longitud_medida_px = sum(
-            math.hypot(coords[i][0]-coords[i-1][0], coords[i][1]-coords[i-1][1])
-            for i in range(1, len(coords))
-            if not self.vista.es_salto[i]
-        )
+        # La suma de los anchos: incluye los tramos con límite EW/LW o con
+        # quiebre, que recorrer solo los puntos normales dejaba fuera.
+        longitud_medida_px = (sum(d["ancho_mm"] for d in self.datos_medidos)
+                              * self.vista.pixeles_por_mm)
 
         distancia_faltante_px = max(0.0, radio_px - longitud_medida_px)
 
@@ -8114,55 +8109,25 @@ class PestanaImagen(QWidget):
         metodo: str,
     ):
         """Calcula los resultados y muestra el diálogo de confirmación."""
-        import math as _math
-
-        n_int = getattr(self, '_pith_n_int', 5)
-        usar_ref = getattr(self, '_pith_usar_ref', False)
-
-        # Obtener los N anillos más internos (los primeros en la lista)
-        # datos_medidos está ordenado médula→corteza
-        med_a_cor = self.combo_dir.currentIndex() == 0
-        if med_a_cor:
-            # Los más internos son los del inicio
-            anchos_internos = [d["ancho_mm"] for d in self.datos_medidos[:n_int]]
-            anio_inicio = self.datos_medidos[0]["anio"] if self.datos_medidos else None
-        else:
-            # Los más internos son los del final
-            anchos_internos = [d["ancho_mm"] for d in self.datos_medidos[-n_int:]]
-            anio_inicio = self.datos_medidos[-1]["anio"] if self.datos_medidos else None
-
-        anchos_internos = [a for a in anchos_internos if a > 0]
-
-        # Serie de referencia si está disponible y seleccionada
-        serie_ref = None
-        if usar_ref and self.serie_maestra is not None and not self.serie_maestra.empty:
-            col = ("Ancho_mm" if "Ancho_mm" in self.serie_maestra.columns
-                   else self.serie_maestra.columns[0])
-            serie_ref = self.serie_maestra[col].dropna()
-
-        resultados = estimar_anillos_faltantes(
-            distancia_faltante_mm=distancia_faltante_px / self.vista.pixeles_por_mm,
-            anchos_internos_mm=anchos_internos,
-            serie_ref=serie_ref,
-            anio_inicio_serie=anio_inicio,
-        )
-
+        dist_mm = distancia_faltante_px / self.vista.pixeles_por_mm
+        resultados = (self._estimar_pith(dist_mm, (cx, cy), radio_px)
+                      if metodo == "arco" else self._estimar_pith(dist_mm))
         if not resultados:
             QMessageBox.warning(self, "Sin resultados",
                 "No se pudo calcular la estimación. Verifica los datos.")
             return
 
-        tiene_ref = (serie_ref is not None)
+        anchos = resultados.pop("anchos_usados")
         dlg = DialogoEstimacionPith(
             resultados=resultados,
             radio_px=radio_px,
             distancia_faltante_px=distancia_faltante_px,
             pixeles_por_mm=self.vista.pixeles_por_mm,
-            n_anillos_internos=len(anchos_internos),
-            tiene_referencia=tiene_ref,
+            n_anillos_internos=len(anchos),
+            nombre_referencia=self._pith_ref[0],
             parent=self,
         )
-        dlg.poblar_grafico(anchos_internos)
+        dlg.poblar_grafico(anchos)
         dlg.aplicar_offset.connect(
             lambda n: self._aplicar_pith_offset(n, dlg.marcar_estimada, resultados, metodo,
                                                  radio_px / self.vista.pixeles_por_mm,
@@ -8180,93 +8145,82 @@ class PestanaImagen(QWidget):
         distancia_faltante_mm: float,
     ):
         """
-        Aplica el offset: retrocede el año de médula en n_anillos.
-        Actualiza el sidecar con la información de la estimación.
+        Anota la estimación en el radio: faltan `n_anillos` hasta la médula.
+
+        Los anillos medidos conservan sus años. Antes se retrocedía el año de
+        Médula, que es el del primer anillo MEDIDO, y con eso se corrían los
+        años de toda la serie.
         """
         if n_anillos <= 0:
             return
 
-        # Guardar estado previo para poder deshacer
-        med_a_cor = self.combo_dir.currentIndex() == 0
-        self._pith_undo = {
-            "med_a_cor":        med_a_cor,
-            "anio_medula_old":  self.spin_medula.value(),
-            "anio_corteza_old": self.spin_corteza.value(),
-            "medula_checked":   self.check_tiene_medula.isChecked(),
-            "n_anillos":        n_anillos,
-        }
-
-        if med_a_cor:
-            nuevo_anio_medula = self.spin_medula.value() - n_anillos
-            self.spin_medula.setValue(nuevo_anio_medula)
-        else:
-            nuevo_anio_corteza = self.spin_corteza.value() + n_anillos
-            self.spin_corteza.setValue(nuevo_anio_corteza)
-
-        if marcar_estimada:
-            self.check_tiene_medula.setChecked(True)
-
-        # Guardar en el sidecar
-        self._pith_estimacion = {
+        previa = self._pith_estimacion or {}
+        estimacion = {
             "pith_estimated":       True,
             "pith_offset":          n_anillos,
             "pith_method":          metodo,
             "pith_radio_mm":        round(radio_mm, 2),
             "pith_distancia_mm":    round(distancia_faltante_mm, 2),
             "pith_n_media":         resultados.get("n_media"),
+            "pith_n_bai":           resultados.get("n_bai"),
             "pith_n_tendencia":     resultados.get("n_tendencia"),
             "pith_n_referencia":    resultados.get("n_referencia"),
+            "pith_referencia":      self._pith_ref[0],
             "pith_ancho_medio":     resultados.get("ancho_medio"),
             "pith_rango_min":       resultados.get("incertidumbre_min"),
             "pith_rango_max":       resultados.get("incertidumbre_max"),
+            # Los años de la serie no se movieron (hasta la 2.7 sí)
+            "pith_anios_intactos":  True,
+            # Cómo estaba 🌱 Médula, para poder deshacer
+            "pith_medula_antes":    previa.get("pith_medula_antes",
+                                               self.check_tiene_medula.isChecked()),
         }
+        if marcar_estimada:
+            self.check_tiene_medula.setChecked(True)
+        self._poner_estimacion_pith(estimacion)
         self._guardar_sidecar_anom()
         self._guardar_estado()
 
-        dist = distancia_faltante_mm
+        primero = min(d["anio"] for d in self.datos_medidos)
         self.label_estado.setText(
-            f"✅ Estimación aplicada: {n_anillos} anillos faltantes al centro · "
-            f"distancia {dist:.1f} mm · año médula → {self.spin_medula.value()}"
+            f"✅ Estimación guardada: faltan {n_anillos} anillos hasta la médula "
+            f"({distancia_faltante_mm:.1f} mm), que sería de {primero - n_anillos}. "
+            f"Los anillos medidos conservan sus años."
         )
-        self.btn_deshacer_pith.show()
+
+    def _poner_estimacion_pith(self, estimacion: dict | None):
+        """Deja `estimacion` como la del radio en progreso (None: no tiene)."""
+        self._pith_estimacion = dict(estimacion) if estimacion else None
+        self.btn_deshacer_pith.setVisible(bool(estimacion))
+        if estimacion:
+            self.btn_deshacer_pith.setToolTip(
+                f"Este radio tiene una estimación guardada: faltan "
+                f"{estimacion['pith_offset']} anillos hasta la médula.")
 
     def _deshacer_pith_offset(self):
         """Revierte la última estimación de médula aplicada."""
-        undo = getattr(self, "_pith_undo", None)
-        if not undo:
+        estimacion = self._pith_estimacion
+        if not estimacion:
             QMessageBox.information(self, "Nada que deshacer",
                 "No hay estimación para revertir.")
             return
 
         resp = QMessageBox.question(
             self, "Deshacer estimación",
-            f"¿Revertir la estimación de {undo['n_anillos']} anillos faltantes?\n"
-            f"El año de médula volverá a su valor anterior.",
+            f"¿Borrar la estimación de {estimacion['pith_offset']} anillos "
+            f"faltantes?\nLos anillos medidos no cambian.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if resp != QMessageBox.StandardButton.Yes:
             return
 
-        # Restaurar años
-        self.spin_medula.setValue(undo["anio_medula_old"])
-        self.spin_corteza.setValue(undo["anio_corteza_old"])
-        self.check_tiene_medula.setChecked(undo["medula_checked"])
-
-        # Limpiar estimación
-        self._pith_estimacion = None
-        self._pith_undo = None
-        self.btn_deshacer_pith.hide()
-
+        self.check_tiene_medula.setChecked(
+            bool(estimacion.get("pith_medula_antes", False)))
+        self._poner_estimacion_pith(None)
         self._guardar_sidecar_anom()
         self._guardar_estado()
-        self.vista.recalcular_todas_las_distancias()
-        self.vista.redibujar_todo()
-
-        self.label_estado.setText(
-            f"↩ Estimación revertida · "
-            f"año médula → {self.spin_medula.value()}"
-        )
+        self.label_estado.setText("↩ Estimación de médula borrada.")
 
     # -------------------------------------------------------------------------
     # Earlywood / Latewood
@@ -9325,18 +9279,26 @@ class PestanaImagen(QWidget):
                               radio: str | None = None):
         """Escribe el .anom.json con anomalías + metadata del radio activo.
 
-        Con `radio` (un radio terminado, al «Exportar todo»), el archivo
-        lleva el código de ese radio y solo las anomalías de sus años; la
-        estimación de médula, que es del radio en progreso, no va.
+        Con `radio` (un radio terminado), el archivo lleva el código, la
+        estimación de médula y las anomalías de ESE radio. Sin `ruta_rwl` se
+        reescribe el del último exportado, sea un radio terminado o el que
+        está en progreso.
         """
+        if ruta_rwl is None and self._ultimo_radio_exportado is not None:
+            radio = self._ultimo_radio_exportado
+            if radio not in self.caminos_guardados:
+                return  # ese radio se eliminó: su archivo queda como estaba
         ruta_s = self._ruta_sidecar(ruta_rwl)
         if not ruta_s:
             return  # No hay ruta — silencioso (serie aún no exportada)
         try:
             anomalias = dict(self.vista.anomalias)
             codigo = self.input_codigo.text().strip()
+            pith_est, medidos = self._pith_estimacion, self.datos_medidos
             if radio is not None:
                 codigo = radio
+                pith_est = self.caminos_guardados[radio].get("pith")
+                medidos = self.caminos_guardados[radio].get("datos_medidos", [])
                 anios = {d["anio"] for d in
                          self.caminos_guardados[radio].get("datos_medidos", [])}
                 anomalias = {a: t for a, t in anomalias.items() if a in anios}
@@ -9350,9 +9312,11 @@ class PestanaImagen(QWidget):
                 },
             }
             # Agregar datos de estimación de médula si existen
-            pith_est = getattr(self, "_pith_estimacion", None)
-            if pith_est and radio is None:
+            if pith_est:
                 datos.update(pith_est)
+                if medidos:
+                    datos["pith_anio_medula"] = (min(d["anio"] for d in medidos)
+                                                 - pith_est["pith_offset"])
             _js.guardar_json(ruta_s, datos)
         except Exception as e:
             logger.warning("No se pudo guardar sidecar: %s", e)
@@ -9378,24 +9342,12 @@ class PestanaImagen(QWidget):
                 int(k): v for k, v in datos.get("anomalias", {}).items()
             }
             self.vista._dibujar_anomalias()
-            # Restaurar datos de estimación de médula si existen
-            if datos.get("pith_estimated"):
-                self._pith_estimacion = {
-                    k: datos[k] for k in datos
-                    if k.startswith("pith_")
-                }
-                # Reconstruir undo para permitir revertir
-                offset = datos.get("pith_offset", 0)
-                if offset > 0:
-                    med_a_cor = self.combo_dir.currentIndex() == 0
-                    self._pith_undo = {
-                        "med_a_cor":        med_a_cor,
-                        "anio_medula_old":  self.spin_medula.value() + (offset if med_a_cor else 0),
-                        "anio_corteza_old": self.spin_corteza.value() - (offset if not med_a_cor else 0),
-                        "medula_checked":   False,
-                        "n_anillos":        offset,
-                    }
-                    self.btn_deshacer_pith.show()
+            # Restaurar la estimación de médula. Las anteriores a la 2.8 habían
+            # corrido los años de la serie y no se pueden deshacer igual.
+            if datos.get("pith_estimated") and datos.get("pith_anios_intactos"):
+                self._poner_estimacion_pith(
+                    {k: v for k, v in datos.items()
+                     if k.startswith("pith_") and k != "pith_anio_medula"})
         except Exception as e:
             logger.warning("No se pudo cargar sidecar: %s", e)
 

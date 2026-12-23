@@ -8,10 +8,11 @@ Tres métodos combinables:
      cuando no hay curvatura visible (tarugos rectos).
   3. Serie de referencia: en vez de usar el ancho promedio de los N anillos
      internos como constante, escala cada anillo estimado según el patrón
-     de crecimiento relativo de la referencia en el mismo período.
+     de crecimiento relativo de la referencia en los años que faltan. Sirve
+     la referencia del panel del gráfico, otro radio medido o un archivo nuevo.
 
-El resultado (pith_offset) se guarda en el sidecar .anom.json y retrocede
-el año de médula de la serie para que los años biológicos queden correctos.
+El resultado (pith_offset) se guarda con el radio y en el sidecar .anom.json.
+Los años de los anillos medidos no cambian.
 """
 
 import math
@@ -57,7 +58,7 @@ def ajustar_circulo_minimos_cuadrados(
     x, y = pts[:, 0], pts[:, 1]
 
     # Sistema lineal: x² + y² = 2·cx·x + 2·cy·y + (r²−cx²−cy²)
-    # → A·[cx, cy, c]ᵀ = b   donde c = cx²+cy²−r²
+    # → A·[cx, cy, c]ᵀ = b   donde c = r²−cx²−cy²
     A = np.column_stack([2*x, 2*y, np.ones(len(x))])
     b = x**2 + y**2
 
@@ -67,126 +68,151 @@ def ajustar_circulo_minimos_cuadrados(
         return None
 
     cx, cy, c = result
-    r2 = cx**2 + cy**2 - c   # puede ser negativo si los puntos son casi colineales
+    r2 = c + cx**2 + cy**2
     if r2 <= 0:
         return None
 
     return float(cx), float(cy), float(math.sqrt(r2))
 
 
+def _contar_hacia_medula(distancia_mm: float, ancho_de) -> float:
+    """Cuántos anillos caben en `distancia_mm` si el k-ésimo que falta, desde
+    lo medido hacia la médula, mide `ancho_de(k)`. Con la fracción del último."""
+    acum, k = 0.0, 0
+    while k < 500:
+        ancho = max(0.05, float(ancho_de(k)))
+        if acum + ancho >= distancia_mm:
+            return k + (distancia_mm - acum) / ancho
+        acum += ancho
+        k += 1
+    return float(k)
+
+
+def cobertura_referencia(serie_ref: pd.Series | None, anio_primero: int | None) -> int:
+    """Cuántos años seguidos tiene la referencia justo antes del primer anillo
+    medido, que son los que sirven para estimar. 0 si no sirve."""
+    if serie_ref is None or anio_primero is None:
+        return 0
+    anios, n = set(int(a) for a in serie_ref.index), 0
+    while anio_primero - 1 - n in anios:
+        n += 1
+    return n
+
+
 def estimar_anillos_faltantes(
     distancia_faltante_mm: float,
-    anchos_internos_mm: list[float],
+    anchos_mm: list[float],
+    anio_primero: int | None = None,
     serie_ref: pd.Series | None = None,
-    anio_inicio_serie: int | None = None,
+    salto: int = 0,
+    radio_interno_mm: float | None = None,
+    metodo_calculo: str = "rg",
 ) -> dict:
     """
-    Estima el número de anillos faltantes entre el borde interno medido
-    y la médula, usando los anchos de los N anillos más internos.
+    Estima cuántos anillos faltan entre el primer anillo medido y la médula,
+    a partir de N anillos medidos cerca de ella.
 
     Parámetros
     ----------
-    distancia_faltante_mm : distancia desde el primer punto medido hasta
-                            el centro estimado del árbol, en mm.
-    anchos_internos_mm    : anchos (mm) de los N anillos más internos,
-                            ordenados de más externo a más interno (último = más
-                            cercano a la médula).
-    serie_ref             : Serie de pandas con índice=año y valores=ancho_mm.
-                            Si se proporciona, se usan anchos relativos en vez
-                            del promedio.
-    anio_inicio_serie     : año del primer anillo medido. Necesario para
-                            alinear la serie de referencia hacia atrás.
+    distancia_faltante_mm : desde el primer anillo medido hasta la médula.
+    anchos_mm             : anchos (mm) de los N anillos, desde el más cercano
+                            a la médula hacia la corteza.
+    anio_primero          : año del primer anillo medido (el más interno).
+    serie_ref             : serie con índice=año y valores=ancho. Se usa si
+                            tiene años anteriores a `anio_primero`.
+    salto                 : cuántos anillos medidos hay entre la médula y el
+                            primero de los N (0 si son los más internos).
+    radio_interno_mm      : distancia de la médula al borde interno de los N
+                            anillos, para el área basal. Por omisión, la que
+                            falta.
+    metodo_calculo        : "rg", "bai" o "promedio".
 
-    Devuelve un dict con:
-      - n_media      : estimación usando ancho promedio
-      - n_tendencia  : estimación usando regresión lineal (tendencia)
-      - n_referencia : estimación usando serie de referencia (None si no hay ref)
-      - ancho_medio  : ancho promedio usado (mm)
-      - ancho_tendencia_en0 : ancho extrapolado en el anillo más interno
-      - incertidumbre_min : mínimo razonable (percentil 25 de los anchos)
-      - incertidumbre_max : máximo razonable (percentil 75 de los anchos)
+    Devuelve un dict (vacío si no se puede calcular) con:
+      - n_media       : RG, distancia ÷ ancho promedio
+      - n_bai         : área basal que falta ÷ área promedio de los N anillos
+      - n_promedio    : promedio de los dos (Altman et al. 2016)
+      - n_tendencia   : extrapolando la tendencia de los N anillos
+      - n_referencia  : con la serie de referencia, o None si no sirve
+      - ref_cubiertos : cuántos de los años que faltan tiene la referencia; en
+                        los demás se usa el ancho promedio
+      - n_elegido     : el que se propone: la referencia si sirve, y si no, el
+                        de `metodo_calculo`
+      - elegido       : "referencia", "rg", "bai" o "promedio"
+      - ancho_medio, ancho_tendencia_en0 (mm)
+      - incertidumbre_min y _max : con los percentiles 75 y 25 de los anchos
     """
-    if not anchos_internos_mm or distancia_faltante_mm <= 0:
+    if not anchos_mm or distancia_faltante_mm <= 0:
         return {}
-
-    arr = np.array(anchos_internos_mm, dtype=float)
-    arr = arr[arr > 0]
-    if len(arr) == 0:
+    todos = np.array(anchos_mm, dtype=float)
+    pos = np.flatnonzero(todos > 0)
+    if len(pos) == 0:
         return {}
+    arr = todos[pos]
 
-    # ── Método 1: promedio simple ─────────────────────────────────────────
+    # ── RG: promedio simple ───────────────────────────────────────────────
     ancho_medio = float(np.mean(arr))
-    n_media = distancia_faltante_mm / ancho_medio if ancho_medio > 0 else 0
+    n_media = distancia_faltante_mm / ancho_medio
 
-    # ── Método 2: tendencia lineal extrapolada ────────────────────────────
-    # Regresión sobre los anchos internos; extrapolamos hacia el centro
-    n = len(arr)
-    xs = np.arange(n, dtype=float)   # 0 = más externo, n-1 = más interno
-    if n >= 3:
-        coef = np.polyfit(xs, arr, 1)   # coef[0]=pendiente, coef[1]=intercepto
-        # Extrapolamos más allá de n-1 (hacia la médula)
-        # Ancho estimado en posición k > n-1: max(0.1, poly(k))
-        # Suma acumulada hasta llegar a distancia_faltante_mm
-        ancho_en_ultimo = float(np.polyval(coef, n - 1))
-        pendiente = float(coef[0])
-        # Si la tendencia es decreciente (anillos más estrechos hacia centro),
-        # tiene sentido físico — los árboles jóvenes pueden crecer más rápido.
-        # Acumulamos hacia atrás hasta cubrir la distancia.
-        acum = 0.0
-        k = 0
-        while acum < distancia_faltante_mm and k < 500:
-            ancho_k = max(0.05, np.polyval(coef, (n - 1) + k))
-            acum += ancho_k
-            k += 1
-        n_tendencia = float(k)
-        ancho_tendencia_en0 = float(np.polyval(coef, n - 1))
+    # ── BAI: área basal ───────────────────────────────────────────────────
+    r0 = distancia_faltante_mm if radio_interno_mm is None else radio_interno_mm
+    bai = math.pi * ((r0 + float(arr.sum())) ** 2 - r0 ** 2) / len(arr)
+    n_bai = math.pi * distancia_faltante_mm ** 2 / bai
+
+    # ── Tendencia lineal, extrapolada hacia la médula ─────────────────────
+    if len(arr) >= 3:
+        coef = np.polyfit(pos.astype(float), arr, 1)
+        n_tendencia = _contar_hacia_medula(
+            distancia_faltante_mm, lambda k: np.polyval(coef, -1 - salto - k))
+        ancho_tendencia_en0 = float(np.polyval(coef, 0))
     else:
-        n_tendencia = n_media
-        ancho_tendencia_en0 = ancho_medio
+        n_tendencia, ancho_tendencia_en0 = n_media, ancho_medio
 
-    # ── Método 3: serie de referencia ────────────────────────────────────
-    n_referencia = None
-    if serie_ref is not None and anio_inicio_serie is not None and len(serie_ref) >= 5:
-        try:
-            # Calcular factor de escala: promedio de anchos propios / promedio
-            # de la referencia en el mismo rango de años disponibles
-            ref_clip = serie_ref.clip(lower=0.01)
-            ref_media_global = float(ref_clip.mean())
-            escala = ancho_medio / ref_media_global if ref_media_global > 0 else 1.0
+    # ── Serie de referencia ───────────────────────────────────────────────
+    n_referencia, ref_cubiertos = None, 0
+    if cobertura_referencia(serie_ref, anio_primero):
+        ref = serie_ref.clip(lower=0.01)
+        # La referencia se lleva a la escala del radio comparando los MISMOS
+        # años. Con su promedio general, una serie con tendencia de edad (otro
+        # radio del árbol, por ejemplo) quedaba mal escalada.
+        anios_n = [anio_primero + salto + int(i) for i in pos]
+        comunes = [(w, float(ref.loc[a])) for a, w in zip(anios_n, arr) if a in ref.index]
+        if len(comunes) >= 3:
+            escala = sum(w for w, _ in comunes) / sum(r for _, r in comunes)
+        else:
+            escala = ancho_medio / float(ref.mean())
 
-            # Ir hacia atrás desde anio_inicio_serie usando los anchos
-            # relativos de la referencia, escalados
-            acum = 0.0
-            k = 0
-            anio_actual = anio_inicio_serie - 1
-            while acum < distancia_faltante_mm and k < 500:
-                if anio_actual in ref_clip.index:
-                    ancho_k = float(ref_clip.loc[anio_actual]) * escala
-                else:
-                    # Fuera del rango de la referencia: usar el promedio escalado
-                    ancho_k = ancho_medio
-                ancho_k = max(0.05, ancho_k)
-                acum += ancho_k
-                k += 1
-                anio_actual -= 1
-            n_referencia = float(k)
-        except Exception as exc:
-            logger.warning("Error en estimación por referencia: %s", exc)
+        def ancho_ref(k):
+            a = anio_primero - 1 - k
+            return float(ref.loc[a]) * escala if a in ref.index else ancho_medio
+
+        n_referencia = _contar_hacia_medula(distancia_faltante_mm, ancho_ref)
+        ref_cubiertos = sum(1 for k in range(math.ceil(n_referencia))
+                            if anio_primero - 1 - k in ref.index)
+
+    n_promedio = (n_media + n_bai) / 2.0
+    if n_referencia is not None:
+        elegido, n_elegido = "referencia", n_referencia
+    else:
+        elegido = metodo_calculo if metodo_calculo in ("bai", "promedio") else "rg"
+        n_elegido = {"rg": n_media, "bai": n_bai, "promedio": n_promedio}[elegido]
 
     # ── Incertidumbre ─────────────────────────────────────────────────────
     p25 = float(np.percentile(arr, 25))
     p75 = float(np.percentile(arr, 75))
-    inc_max = distancia_faltante_mm / p25 if p25 > 0 else n_media * 1.5
-    inc_min = distancia_faltante_mm / p75 if p75 > 0 else n_media * 0.5
 
     return {
         "n_media":              round(n_media, 1),
+        "n_bai":                round(n_bai, 1),
+        "n_promedio":           round(n_promedio, 1),
         "n_tendencia":          round(n_tendencia, 1),
         "n_referencia":         round(n_referencia, 1) if n_referencia is not None else None,
+        "ref_cubiertos":        ref_cubiertos,
+        "n_elegido":            round(n_elegido, 1),
+        "elegido":              elegido,
         "ancho_medio":          round(ancho_medio, 3),
         "ancho_tendencia_en0":  round(ancho_tendencia_en0, 3),
-        "incertidumbre_min":    round(inc_min, 1),
-        "incertidumbre_max":    round(inc_max, 1),
+        "incertidumbre_min":    round(distancia_faltante_mm / p75, 1),
+        "incertidumbre_max":    round(distancia_faltante_mm / p25, 1),
     }
 
 
@@ -219,12 +245,12 @@ class DialogoEstimacionPith(QDialog):
         distancia_faltante_px: float,
         pixeles_por_mm: float,
         n_anillos_internos: int,
-        tiene_referencia: bool,
+        nombre_referencia: str | None = None,
         parent=None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Estimación de anillos faltantes hacia la médula")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(600)
         self._resultados = resultados
         self._ppm = pixeles_por_mm
 
@@ -235,13 +261,13 @@ class DialogoEstimacionPith(QDialog):
         fg = QFormLayout(grp_geo)
         radio_mm = radio_px / pixeles_por_mm
         dist_mm  = distancia_faltante_px / pixeles_por_mm
-        fg.addRow("Radio del árbol:",
+        fg.addRow("Radio del arco (o del árbol, por DAP):",
                   QLabel(f"<b>{radio_mm:.1f} mm</b>  ({radio_mm*2:.1f} mm diámetro)"))
         fg.addRow("Distancia faltante hasta médula:",
                   QLabel(f"<b>{dist_mm:.1f} mm</b>"))
-        fg.addRow("Anillos internos usados:",
+        fg.addRow("Anillos medidos usados:",
                   QLabel(f"{n_anillos_internos}"))
-        fg.addRow("Ancho promedio (N internos):",
+        fg.addRow("Ancho promedio de esos anillos:",
                   QLabel(f"{resultados.get('ancho_medio', 0):.3f} mm"))
         layout.addWidget(grp_geo)
 
@@ -252,27 +278,41 @@ class DialogoEstimacionPith(QDialog):
         n_med  = resultados.get("n_media", 0)
         n_tend = resultados.get("n_tendencia", 0)
         n_ref  = resultados.get("n_referencia")
+        n_bai  = resultados.get("n_bai", 0)
+        n_prom = resultados.get("n_promedio", 0)
         n_min  = resultados.get("incertidumbre_min", 0)
         n_max  = resultados.get("incertidumbre_max", 0)
 
         lbl_med = QLabel(f"<b>{n_med:.1f}</b>  anillos")
-        lbl_med.setToolTip("Distancia faltante ÷ ancho promedio de los N anillos internos")
-        fr.addRow("Promedio simple:", lbl_med)
+        lbl_med.setToolTip("Distancia faltante ÷ ancho promedio de los anillos medidos usados")
+        fr.addRow("RG (promedio simple):", lbl_med)
+
+        fr.addRow("BAI (área basal):", QLabel(f"<b>{n_bai:.1f}</b>  anillos"))
+        fr.addRow("Promedio RG+BAI:", QLabel(f"<b>{n_prom:.1f}</b>  anillos"))
 
         lbl_tend = QLabel(f"<b>{n_tend:.1f}</b>  anillos")
         lbl_tend.setToolTip("Extrapolación lineal de la tendencia de crecimiento interno")
         fr.addRow("Tendencia extrapolada:", lbl_tend)
 
         if n_ref is not None:
-            lbl_ref = QLabel(f"<b>{n_ref:.1f}</b>  anillos")
-            lbl_ref.setToolTip("Anchos relativos de la serie de referencia, escalados al crecimiento propio")
+            cubiertos, total = resultados.get("ref_cubiertos", 0), math.ceil(n_ref)
+            lbl_ref = QLabel(f"<b>{n_ref:.1f}</b>  anillos  ·  {nombre_referencia}"
+                             + ("" if cubiertos >= total else
+                                f" (tiene {cubiertos} de esos {total} años)"))
+            lbl_ref.setToolTip(
+                "Anchos de la serie de referencia en los años que faltan, llevados al\n"
+                "crecimiento de este radio. En los años que la referencia no tiene se\n"
+                "usa el ancho promedio.")
             fr.addRow("Serie de referencia:", lbl_ref)
+        elif nombre_referencia:
+            fr.addRow("Serie de referencia:", QLabel(
+                f"— {nombre_referencia} no tiene los años que faltan"))
         else:
-            fr.addRow("Serie de referencia:", QLabel("— (no cargada)"))
+            fr.addRow("Serie de referencia:", QLabel("— (sin referencia)"))
 
         lbl_rango = QLabel(f"{n_min:.0f} – {n_max:.0f}  anillos")
         lbl_rango.setStyleSheet(f"color: {SECUNDARIO_QSS};")
-        lbl_rango.setToolTip("Rango basado en los percentiles 25–75 de los anchos internos")
+        lbl_rango.setToolTip("Rango basado en los percentiles 25–75 de los anchos usados")
         fr.addRow("Rango de incertidumbre:", lbl_rango)
 
         layout.addWidget(grp_res)
@@ -283,21 +323,26 @@ class DialogoEstimacionPith(QDialog):
 
         self.spin_offset = QSpinBox()
         self.spin_offset.setRange(0, 999)
-        self.spin_offset.setValue(max(0, round(n_med)))
+        self.spin_offset.setValue(max(0, round(resultados.get("n_elegido", n_med))))
         self.spin_offset.setToolTip(
-            "Número de anillos que se agregarán antes del primer anillo medido.\n"
-            "El año de médula se retrocederá en este valor."
+            "Cuántos anillos faltan entre el primer anillo medido y la médula.\n"
+            "Se anota con el radio: no se agregan anillos a la serie ni cambian\n"
+            "los años de los medidos."
         )
         fs.addRow("Anillos faltantes a aplicar:", self.spin_offset)
 
         # Botones rápidos para cada método
         fila_rapida = QHBoxLayout()
+        fila_rapida.setSpacing(4)
         for etiqueta, valor in [
-            ("Promedio", round(n_med)),
+            ("RG", round(n_med)),
+            ("BAI", round(n_bai)),
+            ("RG+BAI", round(n_prom)),
             ("Tendencia", round(n_tend)),
         ] + ([("Referencia", round(n_ref))] if n_ref is not None else []):
             btn = QPushButton(f"{etiqueta}: {valor}")
             btn.setFixedHeight(24)
+            btn.setStyleSheet("padding:2px 6px; min-width:0px;")
             btn.clicked.connect(lambda _, v=valor: self.spin_offset.setValue(v))
             fila_rapida.addWidget(btn)
         fs.addRow("Atajos:", fila_rapida)
@@ -315,12 +360,13 @@ class DialogoEstimacionPith(QDialog):
         layout.addWidget(grp_sel)
 
         # ── Gráfico de los anchos internos + tendencia ────────────────────
-        self._grafico = pg.PlotWidget(title="Anchos de los N anillos internos")
+        self._grafico = pg.PlotWidget(title="Anchos de los anillos medidos usados")
         _gr.aplicar_a_pyqtgraph(self._grafico)
         self._grafico.showGrid(x=True, y=True, alpha=0.3)
-        self._grafico.setLabel("bottom", "Posición (0=más externo)")
+        self._grafico.setLabel("bottom", "Posición (0 = el más cercano a la médula)")
         self._grafico.setLabel("left", "Ancho (mm)")
-        self._grafico.setMaximumHeight(160)
+        self._grafico.setMinimumHeight(150)
+        self._grafico.setMaximumHeight(200)
         layout.addWidget(self._grafico)
 
         # ── Botones ───────────────────────────────────────────────────────
@@ -328,6 +374,8 @@ class DialogoEstimacionPith(QDialog):
             QDialogButtonBox.StandardButton.Ok |
             QDialogButtonBox.StandardButton.Cancel
         )
+        btns.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
+        btns.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         btns.accepted.connect(self._al_aceptar)
         btns.rejected.connect(self.reject)
         layout.addWidget(btns)
@@ -347,7 +395,8 @@ class DialogoEstimacionPith(QDialog):
 
         if len(arr) >= 3:
             coef = np.polyfit(xs, arr, 1)
-            # Extender la línea hacia la izquierda (hacia la médula)
+            # Extender la línea hacia la izquierda (hacia la médula), que es
+            # la extrapolación de `n_tendencia`
             n_ext = int(self._resultados.get("n_tendencia", len(arr)))
             xs_ext = np.linspace(-n_ext, len(arr) - 1, 200)
             ys_ext = np.polyval(coef, xs_ext)
@@ -380,11 +429,23 @@ class DialogoMetodoPith(QDialog):
     Paso previo al marcado de puntos. El usuario elige:
       - Método: geométrico (arco) o DAP manual
       - N anillos internos a usar
-      - Si usar la serie de referencia cargada
+      - La serie de referencia: la del panel del gráfico, otro radio medido,
+        una que se sube en el momento, o ninguna
+
+    referencias : función sin argumentos que devuelve (lista, propuesta): la
+                  lista de (nombre para mostrar, nombre, serie por año) y la
+                  posición de la que se usa en el panel del gráfico (−1 si
+                  ninguna sirve).
+    cargar      : función que pide un archivo y lo deja como referencia del
+                  panel del gráfico; devuelve True si se cargó.
     """
 
-    def __init__(self, tiene_referencia: bool, n_anillos_disponibles: int, parent=None):
+    def __init__(self, n_anillos_disponibles: int, anio_primero: int | None,
+                 referencias, cargar, parent=None):
         super().__init__(parent)
+        self._anio_primero = anio_primero
+        self._pedir_referencias = referencias
+        self._cargar_referencia = cargar
         self.setWindowTitle("Estimar anillos faltantes hacia la médula")
         # Tamaño inicial razonable (cabe la descripción sin scrollear)
         self.setMinimumWidth(500)
@@ -459,7 +520,7 @@ class DialogoMetodoPith(QDialog):
             "Número de anillos junto al arco marcado (hacia la corteza) "
             "para estimar el ancho típico."
         )
-        fg.addRow("Anillos de referencia:", self.spin_n_internos)
+        fg.addRow("Anillos medidos a usar:", self.spin_n_internos)
 
         # Selector de método de cálculo
         self.combo_metodo_calc = QComboBox()
@@ -473,14 +534,28 @@ class DialogoMetodoPith(QDialog):
         )
         fg.addRow("Método de cálculo:", self.combo_metodo_calc)
 
-        self.check_usar_ref = QCheckBox("Usar serie de referencia cargada")
-        self.check_usar_ref.setChecked(tiene_referencia)
-        self.check_usar_ref.setEnabled(tiene_referencia)
-        if not tiene_referencia:
-            self.check_usar_ref.setToolTip(
-                "Carga una serie de referencia (.rwl o .wid) en el panel de co-datación primero."
-            )
-        fg.addRow("", self.check_usar_ref)
+        # Serie de referencia: parte con la del panel del gráfico
+        fila_ref = QHBoxLayout()
+        self.combo_ref = QComboBox()
+        self.combo_ref.setToolTip(
+            "Serie con que se estima el ancho de los anillos que faltan.\n"
+            "Parte con la que está de maestra en el panel del gráfico; aquí puedes\n"
+            "elegir otra solo para este cálculo: un radio medido en esta imagen o\n"
+            "la referencia cargada.")
+        self.combo_ref.setMinimumWidth(220)
+        fila_ref.addWidget(self.combo_ref, 1)
+        self.btn_subir_ref = QPushButton("📂 Subir otra…")
+        self.btn_subir_ref.setToolTip(
+            "Cargar un archivo como referencia. Queda también en el panel del\n"
+            "gráfico, en lugar de la que estuviera cargada.")
+        self.btn_subir_ref.clicked.connect(self._subir_referencia)
+        fila_ref.addWidget(self.btn_subir_ref)
+        fg.addRow("Serie de referencia:", fila_ref)
+        self.lbl_ref = QLabel()
+        self.lbl_ref.setWordWrap(True)
+        fg.addRow("", self.lbl_ref)
+        self.combo_ref.currentIndexChanged.connect(self._describir_referencia)
+        self._llenar_referencias()
 
         grp_layout.addLayout(fg)
 
@@ -524,9 +599,48 @@ class DialogoMetodoPith(QDialog):
             QDialogButtonBox.StandardButton.Ok |
             QDialogButtonBox.StandardButton.Cancel
         )
+        btns.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
+        btns.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
         layout.addWidget(btns)
+
+    def _llenar_referencias(self):
+        """Pone en el combo las series disponibles y elige la del gráfico."""
+        self._refs, propuesta = self._pedir_referencias()
+        self.combo_ref.blockSignals(True)
+        self.combo_ref.clear()
+        self.combo_ref.addItem("Sin referencia")
+        for etiqueta, _nombre, _serie in self._refs:
+            self.combo_ref.addItem(etiqueta)
+        self.combo_ref.setCurrentIndex(propuesta + 1)
+        self.combo_ref.blockSignals(False)
+        self._describir_referencia()
+
+    def _subir_referencia(self):
+        if self._cargar_referencia():
+            self._llenar_referencias()
+
+    def _describir_referencia(self):
+        """Dice si la referencia elegida tiene los años que hacen falta."""
+        nombre, serie = self.referencia
+        primero, color = self._anio_primero, SECUNDARIO_QSS
+        if serie is None:
+            texto = ("Se usa el método de cálculo de arriba." if self._refs else
+                     "No hay ninguna cargada: se usa el método de cálculo de arriba.")
+        else:
+            cubre = f"{nombre} va de {int(serie.index.min())} a {int(serie.index.max())}"
+            n = cobertura_referencia(serie, primero)
+            if n:
+                texto = (f"{cubre}: tiene {n} año{'s' if n != 1 else ''} antes de {primero}, "
+                         "tu primer anillo. El valor propuesto sale de ella.")
+            else:
+                color = "#f0ad4e"
+                texto = (f"⚠ {cubre} y no tiene el año {primero - 1}, el anterior a tu primer "
+                         "anillo: no sirve para estimar y se usará el método de cálculo. "
+                         "Revisa los años del radio o elige otra.")
+        self.lbl_ref.setText(texto)
+        self.lbl_ref.setStyleSheet(f"font-size:11px; color:{color};")
 
     def _actualizar_descripcion_metodo(self):
         """Actualiza la descripción según el método seleccionado en el combo.
@@ -541,27 +655,27 @@ class DialogoMetodoPith(QDialog):
             texto = (
                 "<b>RG (Radial Growth) — método estándar.</b><br>"
                 "Calcula los anillos faltantes dividiendo la distancia "
-                "faltante por el ancho promedio de los anillos de "
-                "referencia (los N anillos junto al arco marcado, contando "
+                "faltante por el ancho promedio de los anillos medidos "
+                "que se usan (los N junto al arco marcado, contando "
                 "hacia la corteza). Es el método clásico que usa "
                 "CooRecorder y la mayoría del software de dendrocronología. "
                 "<br><br>"
                 "<b>Sesgo conocido:</b> según Altman et al. (2016), tiende "
                 "a <b>sobreestimar</b> hasta ~27% porque los anillos "
                 "verdaderamente cercanos a la médula suelen ser más "
-                "estrechos que los de referencia."
+                "estrechos que los medidos."
             )
         elif metodo == "bai":
             texto = (
                 "<b>BAI (Basal Area Increment).</b><br>"
                 "Divide el área basal faltante (π × distancia²) por el "
-                "incremento de área basal promedio de los anillos de "
-                "referencia. Toma en cuenta que un anillo más lejano de "
+                "incremento de área basal promedio de los anillos medidos "
+                "que se usan. Toma en cuenta que un anillo más lejano de "
                 "la médula representa más área que uno cercano (porque la "
                 "circunferencia crece con el radio).<br><br>"
                 "<b>Sesgo conocido:</b> según Altman et al. (2016), tiende "
-                "a <b>subestimar</b> ~5-20% porque los anillos de "
-                "referencia, al estar lejos de la médula, tienen "
+                "a <b>subestimar</b> ~5-20% porque los anillos "
+                "medidos, al estar lejos de la médula, tienen "
                 "incrementos de área mucho mayores que los anillos faltantes."
             )
         else:  # promedio
@@ -595,8 +709,10 @@ class DialogoMetodoPith(QDialog):
         return self.spin_n_internos.value()
 
     @property
-    def usar_referencia(self) -> bool:
-        return self.check_usar_ref.isChecked()
+    def referencia(self) -> tuple[str | None, pd.Series | None]:
+        """(nombre, serie por año) de la referencia elegida, o (None, None)."""
+        i = self.combo_ref.currentIndex() - 1
+        return self._refs[i][1:] if 0 <= i < len(self._refs) else (None, None)
 
     @property
     def metodo_calculo(self) -> str:
