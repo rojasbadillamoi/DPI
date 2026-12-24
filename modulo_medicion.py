@@ -5069,6 +5069,10 @@ class PestanaImagen(QWidget):
         self._legend = self.grafico_unif.addLegend(offset=(10, 10))
         self._plot_items: dict[str, object] = {}
         self._series_ocultas: set[str] = set()
+        # Para que la vista siga a la medición (_seguir_medicion)
+        self._serie_en_medicion: str | None = None
+        self._n_en_grafico = 0      # anillos del radio en el último dibujo
+        self._rango_puesto = None   # el rango que puso DPI, no el usuario
         self._legend.scene().sigMouseClicked.connect(self._clic_leyenda)
         layout.addWidget(self.grafico_unif)
 
@@ -6521,8 +6525,10 @@ class PestanaImagen(QWidget):
             entradas.append((nombre, anios_g, anchos_g,
                              color, Qt.PenStyle.SolidLine))
 
+        self._serie_en_medicion = None
         if self.datos_medidos:
             nombre_act = self.input_codigo.text().strip() or "En medición"
+            self._serie_en_medicion = nombre_act
             color_act  = self._colores_radios[
                 len(self.caminos_guardados) % len(self._colores_radios)]
             entradas.append((nombre_act,
@@ -6671,9 +6677,11 @@ class PestanaImagen(QWidget):
         # 0-2024 con una serie flotante y una cronología reciente), dejando
         # todo apelotonado en un extremo.
         #
-        # Ahora el encuadre se recalcula SOLO cuando cambia el conjunto de
-        # series dibujadas (se carga o se quita una) o cuando el usuario lo
-        # pide con el botón. Medir anillos ya no mueve la vista.
+        # Ahora el encuadre se recalcula cuando cambia el conjunto de series
+        # dibujadas (se carga o se quita una). Entre medio, la vista solo se
+        # mueve si el radio que se mide se sale de ella (_seguir_medicion):
+        # hasta la 2.7 no se movía nunca, y el gráfico quedaba pegado en los
+        # primeros anillos o en un radio guardado con otros años.
         firma = tuple(sorted(self._plot_items.keys()))
         if getattr(self, "_firma_series_grafico", None) != firma:
             self._firma_series_grafico = firma
@@ -6681,6 +6689,9 @@ class PestanaImagen(QWidget):
         if getattr(self, "_encuadre_pendiente", True):
             self._encuadre_pendiente = False
             self._encuadrar_grafico(pw, solo_mas_larga=True)
+        else:
+            self._seguir_medicion(pw)
+        self._n_en_grafico = len(self.datos_medidos)
 
         # Posicionar textos de correlación en la parte alta del gráfico
         self._posicionar_textos_correlacion(pw)
@@ -6692,70 +6703,129 @@ class PestanaImagen(QWidget):
         pw.getViewBox().sigRangeChanged.connect(self._reposicionar_textos_corr)
 
     # Aliases para compatibilidad con todas las llamadas existentes
-    def _encuadrar_grafico(self, pw=None, solo_mas_larga: bool = True):
-        """Fija el rango visible del gráfico a partir de los datos dibujados.
-
-        `solo_mas_larga=True` usa la extensión de la serie con más años, que
-        es lo que se quiere al mezclar una serie flotante (años 0-200) con una
-        cronología fechada: la unión de ambas dejaría un hueco enorme y las
-        curvas quedarían aplastadas contra los bordes.
-
-        `solo_mas_larga=False` encuadra la unión de todo lo dibujado, para el
-        botón «Encuadrar todo».
-        """
-        if pw is None:
-            pw = getattr(self, "grafico_unif", None)
-        if pw is None:
-            return
-        tramos = []
-        for item in self._plot_items.values():
+    def _tramos_grafico(self) -> dict:
+        """{nombre: (primer año, último año, valores)} de lo que se ve."""
+        tramos = {}
+        for nombre, item in self._plot_items.items():
             try:
                 if not item.isVisible():
                     continue
                 x, y = item.getData()
             except Exception:
                 continue
-            if x is None or len(x) == 0:
+            if x is None or y is None or len(x) == 0:
                 continue
-            x = np.asarray(x, dtype=float)
-            y = np.asarray(y, dtype=float) if y is not None else None
+            x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
             finitos = np.isfinite(x)
-            if not finitos.any():
-                continue
-            tramos.append((float(np.min(x[finitos])), float(np.max(x[finitos])),
-                           y[finitos] if y is not None else None))
+            if finitos.any():
+                tramos[nombre] = (float(x[finitos].min()),
+                                  float(x[finitos].max()), y[finitos])
+        return tramos
+
+    def _marco_grafico(self, tramos: dict, solo_mas_larga: bool = True):
+        """(x0, x1, y0, y1) de lo que hay que mostrar, sin márgenes.
+
+        `solo_mas_larga=True` usa la extensión de la serie con más años, que
+        es lo que se quiere al mezclar una serie flotante (años 0-200) con una
+        cronología fechada: la unión de ambas dejaría un hueco enorme y las
+        curvas quedarían aplastadas contra los bordes. El radio que se está
+        midiendo se incluye siempre; si queda tan lejos que el hueco ocuparía
+        más que las curvas, se muestra solo ese.
+        """
+        if solo_mas_larga:
+            x0, x1, _ = max(tramos.values(), key=lambda t: t[1] - t[0])
+            activo = tramos.get(self._serie_en_medicion)
+            if activo is not None:
+                a, b, _ = activo
+                if max(a - x1, x0 - b) > (x1 - x0) + (b - a) + 2:
+                    x0, x1 = a, b
+                else:
+                    x0, x1 = min(x0, a), max(x1, b)
+        else:
+            x0 = min(t[0] for t in tramos.values())
+            x1 = max(t[1] for t in tramos.values())
+        # El eje Y se ajusta a lo que cae dentro de la ventana X elegida
+        ys = np.concatenate([y for a, b, y in tramos.values()
+                             if b >= x0 and a <= x1])
+        ys = ys[np.isfinite(ys)]
+        y0, y1 = (float(ys.min()), float(ys.max())) if ys.size else (0.0, 1.0)
+        return x0, x1, y0, y1
+
+    def _encuadrar_grafico(self, pw=None, solo_mas_larga: bool = True):
+        """Fija el rango visible del gráfico a partir de los datos dibujados
+        (ver _marco_grafico). `solo_mas_larga=False` muestra todo."""
+        if pw is None:
+            pw = getattr(self, "grafico_unif", None)
+        if pw is None:
+            return
+        tramos = self._tramos_grafico()
         if not tramos:
             return
-
-        vb = pw.getViewBox()
-        if solo_mas_larga:
-            x0, x1, _ = max(tramos, key=lambda t: t[1] - t[0])
-        else:
-            x0 = min(t[0] for t in tramos)
-            x1 = max(t[1] for t in tramos)
-        if x1 <= x0:
-            x1 = x0 + 1.0
+        x0, x1, y0, y1 = self._marco_grafico(tramos, solo_mas_larga)
         margen = (x1 - x0) * 0.02
-        vb.enableAutoRange(axis=vb.XAxis, enable=False)
-        vb.setXRange(x0 - margen, x1 + margen, padding=0)
-
-        # El eje Y se ajusta a lo que cae dentro de la ventana X elegida
-        ys = []
-        for a, b, y in tramos:
-            if y is None or b < x0 or a > x1:
-                continue
-            ys.append(y)
-        if ys:
-            todos = np.concatenate(ys)
-            todos = todos[np.isfinite(todos)]
-            if todos.size:
-                y0, y1 = float(todos.min()), float(todos.max())
-                if y1 <= y0:
-                    y1 = y0 + 1.0
-                m = (y1 - y0) * 0.05
-                vb.enableAutoRange(axis=vb.YAxis, enable=False)
-                vb.setYRange(y0 - m, y1 + m, padding=0)
+        izq = der = margen
+        activo = tramos.get(self._serie_en_medicion)
+        if activo is not None:
+            # Espacio para los anillos que vienen, si crecen hacia un borde
+            espacio = max(10.0, (x1 - x0) * 0.25)
+            if self.combo_dir.currentIndex() == 0:
+                der = espacio if activo[1] >= x1 else margen
+            else:
+                izq = espacio if activo[0] <= x0 else margen
+        if x1 - x0 + izq + der <= 0:
+            der = 1.0
+        if y1 <= y0:
+            y1 = y0 + 1.0
+        m = (y1 - y0) * 0.05
+        vb = pw.getViewBox()
+        vb.enableAutoRange(axis=vb.XYAxes, enable=False)
+        vb.setXRange(x0 - izq, x1 + der, padding=0)
+        vb.setYRange(y0 - m, y1 + m, padding=0)
+        self._rango_puesto = vb.targetRange()
         self._posicionar_textos_correlacion(pw)
+
+    def _seguir_medicion(self, pw):
+        """Mueve la vista si el radio que se mide se salió de ella.
+
+        Si el rango es el que puso DPI, se vuelve a encuadrar. Si lo puso el
+        usuario (rueda, arrastre, botones), se respeta: solo se corre cuando
+        el último anillo se veía y el nuevo cae fuera.
+        """
+        tramos = self._tramos_grafico()
+        if not tramos:
+            return
+        vb = pw.getViewBox()
+        (vx0, vx1), (vy0, vy1) = vb.targetRange()
+        puesto = self._rango_puesto
+        if puesto is not None and np.allclose(
+                [vx0, vx1, vy0, vy1], [*puesto[0], *puesto[1]],
+                rtol=1e-9, atol=1e-9):
+            x0, x1, y0, y1 = self._marco_grafico(tramos)
+            if x0 < vx0 or x1 > vx1 or y0 < vy0 or y1 > vy1:
+                self._encuadrar_grafico(pw)
+            return
+
+        antes, n = self._n_en_grafico, len(self.datos_medidos)
+        if not 0 < antes < n or self._serie_en_medicion not in tramos:
+            return
+        x, y = self._plot_items[self._serie_en_medicion].getData()
+        if len(x) != n:   # otra serie con el mismo nombre
+            return
+        if not (vx0 <= x[antes - 1] <= vx1 and vy0 <= y[antes - 1] <= vy1):
+            return   # está mirando otra parte
+        espacio = (vx1 - vx0) * 0.1
+        if x[-1] > vx1:
+            corre = x[-1] + espacio - vx1
+            # Si se veía desde el primer anillo, se agranda; si no, avanza
+            vb.setXRange(vx0 if x[0] >= vx0 else vx0 + corre, vx1 + corre,
+                         padding=0)
+        elif x[-1] < vx0:
+            corre = vx0 - x[-1] + espacio
+            vb.setXRange(vx0 - corre, vx1 if x[0] <= vx1 else vx1 - corre,
+                         padding=0)
+        if not vy0 <= y[-1] <= vy1:
+            m = (vy1 - vy0) * 0.05
+            vb.setYRange(min(vy0, y[-1] - m), max(vy1, y[-1] + m), padding=0)
 
     def _actualizar_grafico_serie(self):
         self._actualizar_grafico_unificado()

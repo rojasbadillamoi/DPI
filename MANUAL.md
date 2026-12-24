@@ -392,6 +392,12 @@ Para una sección con radios A, B, C:
    en colores distintos, y los activas o apagas desde la lista de la derecha
    (el que apagas sigue apagado aunque hagas zoom).
 
+El gráfico de abajo sigue al radio que estás midiendo. Si los otros radios están
+en años muy distintos (por ejemplo, uno ya fechado y el nuevo desde el año 0),
+muestra solo el que mides; `⟲ Ver todo` los muestra juntos. Si pones tu propio
+zoom, se respeta, y la vista avanza solo cuando el anillo nuevo se sale por el
+borde.
+
 `💾 Exp` exporta un radio en Tucson (`.rwl`/`.txt`), CSV, Excel o `.pos`. El
 `.pos` lleva los puntos de la corteza hacia la médula, como lo guarda
 CooRecorder, aunque el radio se haya medido desde la médula: así lo leen

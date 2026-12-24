@@ -476,6 +476,21 @@ archivos ya en memoria). La ventana de Qt que se usaba para esto,
 `QSplashScreen`, se queda esperando un segundo entero cada vez que se muestra;
 la nueva es una ventana común.
 
+## 0.16 El gráfico se quedaba pegado mientras se medía **[error]**
+
+El gráfico de la muestra se encuadraba al aparecer la serie, con un solo
+anillo, y no volvía a moverse. Con un radio nuevo quedaba mostrando los dos
+primeros años; con otro radio ya guardado y fechado, quedaba en los años de ese
+y el que se estaba midiendo desde el año 0 se dibujaba fuera de la vista.
+Tampoco lo seguía al cambiar los años con **Médula** o **Corteza**. Pasaba
+desde la 2.3. Las mediciones no se veían afectadas, solo el dibujo.
+
+Ahora la vista sigue al radio que se mide y deja espacio para los anillos que
+vienen. Si el radio está muy lejos en años de los demás, se muestra solo ese, y
+«⟲ Ver todo» los muestra juntos. El zoom que ponga el usuario se respeta: la
+vista solo avanza cuando el anillo nuevo se sale por el borde, y no se mueve si
+se está mirando otra parte de la serie.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
