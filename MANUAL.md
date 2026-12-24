@@ -158,7 +158,9 @@ como en `📍 Medir (a)`, es la que se aprieta junto con `Ctrl`:
 **Corteza**: cambias uno y el otro se recalcula solo. Los casilleros
 🌱 **Médula** y 🪵 **Corteza** indican si la muestra llega *físicamente* al
 centro o a la corteza — no es lo mismo que el año, y es el dato que después
-necesitas para el pith offset y para el ITRDB.
+necesitas para el pith offset y para el ITRDB. Cada radio guarda los suyos: con
+un radio en progreso valen para ese; si no hay ninguno, DPI pregunta si son para
+el último que terminaste, para todos o para el próximo.
 
 ### Mirar bien
 
@@ -396,9 +398,11 @@ CooRecorder, aunque el radio se haya medido desde la médula: así lo leen
 bien CooRecorder y dplR. Al revés, `📥 Cargar .pos` deja **Dir** en
 Corteza→Médula (o según la médula, si el archivo la trae), y los años quedan
 bien sin tocar nada; los `.pos` que exportaba DPI hasta la 2.7 se cargan como
-antes. Las anomalías, los casilleros de médula/corteza y el pith offset van
-automáticamente a un archivo lateral oculto `.<nombre>.anom.json`, que se
-vuelve a cargar solo cuando reimportas el `.rwl`.
+antes. Las anomalías, los casilleros de médula/corteza y el pith offset se
+guardan con la imagen, en cada radio, y vuelven al abrirla. Al exportar van
+además a un archivo lateral oculto, `.<nombre>.anom.json`, que queda junto al
+`.rwl`. Una anomalía sigue a su anillo si cambias los años del radio, o si
+agregas, borras o mueves un límite.
 
 Arriba, en **Especie**, anotas la de la muestra: eliges una de la lista o
 escribes otra, que queda en la lista para la próxima vez. Vale para todos los
@@ -911,7 +915,7 @@ negativo · rueda del ratón zoom · botón central pan
 | La ventana de entrenamiento dice «no conviene guardarlo» | Lo aprendido no mejora la búsqueda de valles en esas imágenes: sigue con el método de siempre, o prueba otro ancho de franja |
 | Todas las correlaciones salen bajas | Casi siempre la maestra, no la serie: revisa que esté bien fechada y que solape de verdad |
 | El pith offset no aparece en el `.rwl` | Es a propósito — va al Excel aparte |
-| Las anomalías no reaparecen al reimportar | El archivo `.anom.json` quedó en otra carpeta: viaja junto al `.rwl` |
+| Las anomalías de una imagen medida antes de la 2.8.0 no aparecen al abrirla | Esas versiones no las guardaban con la imagen, solo en el `.anom.json` del radio exportado. Vuelve a exportar el radio sobre el mismo archivo: DPI las recupera de ahí y te dice cuáles |
 | Una serie aparece dos veces en COFECHA | Código duplicado dentro del archivo; únelo con la opción de renombrar |
 | «No se pudo abrir la imagen» en Windows, con la versión 2.4.1 o anterior | La ruta tiene tildes o eñes (por ejemplo, la carpeta `Imágenes` u `OneDrive - Universidad…`). Mueve la imagen a una carpeta sin esos caracteres, como `C:\DPI\muestras`, o actualiza a la 2.5.0, que ya las abre |
 

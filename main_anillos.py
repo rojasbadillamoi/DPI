@@ -527,14 +527,14 @@ class VentanaAnillos(QMainWindow):
         p = self._pestana_activa()
         if p:
             p.check_tiene_medula.setChecked(bool(state))
-            p._guardar_sidecar_anom()
+            p._casillero_cambiado("tiene_medula", bool(state))
 
     def _sync_check_corteza(self, state):
         if self._sincronizando: return
         p = self._pestana_activa()
         if p:
             p.check_tiene_corteza.setChecked(bool(state))
-            p._guardar_sidecar_anom()
+            p._casillero_cambiado("tiene_corteza", bool(state))
 
     def _al_cambiar_pestana(self, _idx):
         p = self._pestana_activa()

@@ -104,7 +104,7 @@ El modo Anomalías permite marcar eventos dendrocronológicamente relevantes sob
 | ● | Canal de resina | Marrón (#8B4513) |
 | ★ | Otro / Genérico | Rojo oscuro (#CC0000) |
 
-Las anomalías se persisten en el sidecar `.anom.json` junto al `.rwl` exportado.
+Las anomalías se guardan con la imagen, en cada radio, y siguen a su anillo si cambian los años o se agregan, borran o mueven límites. Al exportar van además en el sidecar `.anom.json`, junto al `.rwl`.
 
 **Calibración de escala:**
 
@@ -395,7 +395,7 @@ En la barra superior:
 - **Cód**: código de la serie (máximo 8 caracteres, estándar Tucson).
 - **Dir**: dirección de medición (`Médula→Corteza` o `Corteza→Médula`).
 - **Médula / Corteza**: año del primer y último anillo. Modificar uno recalcula el otro automáticamente.
-- **🌱 Médula / 🪵 Corteza**: indica si la muestra llega físicamente a la médula o a la corteza (pith present / bark present).
+- **🌱 Médula / 🪵 Corteza**: indica si la muestra llega físicamente a la médula o a la corteza (pith present / bark present). Cada radio guarda los suyos.
 
 ### 4. Anotar anomalías (opcional)
 
@@ -430,7 +430,7 @@ estimados contaminaría el cofechado.
 1. Clic en `💾 Exp`.
 2. Elegir el radio y `💾 Exportar seleccionado…`, o `📦 Exportar todo…` para todos los radios terminados, cada uno en su archivo o todos en uno.
 3. Elegir formato: **Tucson (.rwl/.txt)**, **CSV**, **Excel (.xlsx)** o **CooRecorder (.pos)**.
-4. Las anomalías, los checkboxes de médula/corteza y los datos de estimación de pith se guardan automáticamente en el sidecar oculto junto al `.rwl`.
+4. Las anomalías, los checkboxes de médula/corteza y los datos de estimación de pith de cada radio, que ya están guardados con la imagen, van también en el sidecar oculto junto al `.rwl`.
 
 ### 8. Múltiples radios por imagen
 
@@ -559,7 +559,7 @@ DPI también lee cronologías `.wid` de CooRecorder como series de referencia en
 
 ### Sidecar de anomalías (.anom.json)
 
-Archivo JSON **oculto** generado automáticamente junto a cada `.rwl` exportado. El nombre sigue el patrón `.<nombre_rwl>.anom.json`. Se carga automáticamente al reimportar el `.rwl`. Contiene:
+Archivo JSON **oculto** generado automáticamente junto a cada `.rwl` exportado. El nombre sigue el patrón `.<nombre_rwl>.anom.json`. Es una copia para otros programas: lo que DPI vuelve a cargar al abrir la imagen está guardado con ella. Contiene:
 
 ```json
 {
@@ -579,7 +579,7 @@ Archivo JSON **oculto** generado automáticamente junto a cada `.rwl` exportado.
 
 `especie` es la que se anota en la ventana de exportar; si no se anotó, dice `"No registrada"`, igual que en DendroLen.
 
-Se mantiene compatibilidad retroactiva con el formato sin punto inicial (`.anom.json` anexado directamente al nombre del `.rwl`).
+Hasta la 2.7.0 las anomalías solo quedaban en este archivo. Si se vuelve a exportar sobre él un radio de entonces, DPI recupera las que tenga en vez de reemplazarlo vacío; también lee el nombre antiguo, sin punto inicial (`.anom.json` anexado directamente al nombre del `.rwl`).
 
 ### Perfiles de especie (species_profiles.json)
 

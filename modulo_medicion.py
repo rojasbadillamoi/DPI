@@ -997,8 +997,10 @@ class VistaInteractiva(QGraphicsView):
 
         # Estado de interacción
         self.modo_actual: int = MODO_ANADIR
-        # Anomalías: {anio: tipo_str}
-        self.anomalias: dict[int, str] = {}
+        # Anomalías del radio en progreso, por el punto en que termina el
+        # anillo marcado; los años salen de ahí (ver `anomalias`)
+        self._anomalias_por_punto: dict[tuple, str] = {}
+        self._origen_arrastre: tuple | None = None
         self._items_anomalias: list = []   # QGraphicsItems de marcas visuales
         self._punto_arrastrado_idx: int | None = None
         self._is_panning: bool = False
@@ -1577,44 +1579,87 @@ class VistaInteractiva(QGraphicsView):
         else:
             return (anio_corteza - anillos_validos + 1) if idx > 0 else anio_corteza
 
+    def _indice_por_anio(self) -> dict[int, int]:
+        """Año → índice del punto en que termina su anillo."""
+        try:
+            anio_medula = self._pestana.spin_medula.value()
+            anio_corteza = self._pestana.spin_corteza.value()
+            medula_a_corteza = self._pestana.combo_dir.currentIndex() == 0
+        except Exception:
+            return {}
+        indices: dict[int, int] = {}
+        for i in range(1, len(self.coordenadas_anillos)):
+            val_sale = self.es_salto[i + 1] if i + 1 < len(self.es_salto) else False
+            if (_es_amarillo(self.es_salto[i]) or _es_ewlw(self.es_salto[i])
+                    or _es_espacio(val_sale)):
+                continue  # aquí no termina un anillo
+            n = len(indices)
+            indices[anio_medula + n if medula_a_corteza else anio_corteza - n] = i
+        return indices
+
+    @property
+    def anomalias(self) -> dict[int, str]:
+        """Anomalías del radio en progreso: {año: tipo}.
+
+        Se guardan por punto y no por año, para que sigan a su anillo cuando
+        cambian los años del radio o se agrega o borra un límite. Es una
+        copia: para cambiar una está `poner_anomalia`.
+        """
+        if not self._anomalias_por_punto:
+            return {}
+        por_anio = {}
+        for anio, i in self._indice_por_anio().items():
+            tipo = self._anomalias_por_punto.get(tuple(self.coordenadas_anillos[i]))
+            if tipo:
+                por_anio[anio] = tipo
+        return por_anio
+
+    @anomalias.setter
+    def anomalias(self, por_anio: dict[int, str]):
+        indices = self._indice_por_anio() if por_anio else {}
+        self._anomalias_por_punto = {
+            tuple(self.coordenadas_anillos[indices[anio]]): tipo
+            for anio, tipo in por_anio.items() if anio in indices}
+
+    def poner_anomalia(self, anio: int, tipo: str | None):
+        """Marca el anillo de `anio` con `tipo`; con None le quita la marca."""
+        i = self._indice_por_anio().get(anio)
+        if i is None:
+            return
+        punto = tuple(self.coordenadas_anillos[i])
+        if tipo is None:
+            self._anomalias_por_punto.pop(punto, None)
+        else:
+            self._anomalias_por_punto[punto] = tipo
+
+    def _mover_punto(self, idx: int, destino: tuple):
+        """Arrastra un punto, con su anomalía si la tiene.
+
+        La marca se deja también en el punto de partida: ahí no hay ningún
+        anillo, así que no se ve, y si se deshace el arrastre sigue puesta.
+        """
+        antes = tuple(self.coordenadas_anillos[idx])
+        self.coordenadas_anillos[idx] = destino
+        tipo = self._anomalias_por_punto.get(antes)
+        if tipo:
+            if antes != self._origen_arrastre:
+                del self._anomalias_por_punto[antes]
+            self._anomalias_por_punto[tuple(destino)] = tipo
+
     def _dibujar_anomalias(self):
         """Dibuja marcas de color sobre los ticks de anillos con anomalía registrada."""
         for item in self._items_anomalias:
             self.scene().removeItem(item)
         self._items_anomalias.clear()
 
-        if not self.anomalias or not self.coordenadas_anillos:
+        anomalias = self.anomalias
+        if not anomalias:
             return
 
-        # Construir mapa anio→indice
-        anio_a_idx = {}
-        try:
-            anio_medula = self._pestana.spin_medula.value()
-            anio_corteza = self._pestana.spin_corteza.value()
-            medula_a_corteza = self._pestana.combo_dir.currentIndex() == 0
-        except Exception:
-            return
-
-        anillos_validos = 0
-        for i, coord in enumerate(self.coordenadas_anillos):
-            val = self.es_salto[i] if i > 0 else False
-            val_sale_a = self.es_salto[i + 1] if i + 1 < len(self.es_salto) else False
-            if (i > 0
-                    and not _es_amarillo(val)
-                    and not _es_ewlw(val)
-                    and not _es_espacio(val_sale_a)):
-                anillos_validos += 1
-            if medula_a_corteza:
-                anio = (anio_medula + anillos_validos - 1) if i > 0 else (anio_medula - 1)
-            else:
-                anio = (anio_corteza - anillos_validos + 1) if i > 0 else anio_corteza
-            anio_a_idx[anio] = i
-
+        indices = self._indice_por_anio()
         escala = self._escala_vista()
-        for anio, tipo in self.anomalias.items():
-            idx = anio_a_idx.get(anio)
-            if idx is None:
-                continue
+        for anio, tipo in anomalias.items():
+            idx = indices[anio]
             coord = self.coordenadas_anillos[idx]
             color = TIPOS_ANOMALIA.get(tipo, ("", "", "#CC0000"))[2]
             etiqueta_tipo = TIPOS_ANOMALIA.get(tipo, ("", tipo, ""))[1]
@@ -2312,13 +2357,9 @@ class VistaInteractiva(QGraphicsView):
         if not tipo_activo:
             return
 
-        tipo_actual = self.anomalias.get(anio)
-        if tipo_actual == tipo_activo:
-            # Toggle: quitar si ya tiene el mismo tipo
-            self.anomalias.pop(anio, None)
-        else:
-            # Asignar (sobreescribe si tenía otro tipo)
-            self.anomalias[anio] = tipo_activo
+        # Si ya tiene ese mismo tipo, se quita; si tenía otro, se reemplaza
+        repetido = self.anomalias.get(anio) == tipo_activo
+        self.poner_anomalia(anio, None if repetido else tipo_activo)
 
         self._dibujar_anomalias()
         try:
@@ -3129,6 +3170,8 @@ class VistaInteractiva(QGraphicsView):
         if idx is not None:
             self.guardar_en_historial()
             self._punto_arrastrado_idx = idx
+            self._origen_arrastre = (tuple(self.coordenadas_anillos[idx])
+                                     if idx is not None else None)
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
         else:
             self._is_panning = True
@@ -3602,7 +3645,7 @@ class VistaInteractiva(QGraphicsView):
 
         # Arrastre de punto
         if self.modo_actual == MODO_MOVER and self._punto_arrastrado_idx is not None:
-            self.coordenadas_anillos[self._punto_arrastrado_idx] = (x, y)
+            self._mover_punto(self._punto_arrastrado_idx, (x, y))
             self.redibujar_todo()
             self.recalcular_todas_las_distancias()
             return
@@ -4234,6 +4277,9 @@ class PestanaImagen(QWidget):
         self._especie_muestra: str = ""
         # Estimación de médula
         self._pith_estimacion: dict | None = None
+        # El radio en progreso viene de una versión que no guardaba sus
+        # anomalías: puede haber algunas en el archivo que ya se exportó
+        self._marcas_por_recuperar: bool = False
         # Radio al que pertenece `_ultima_ruta_exportada`; None, el que está en
         # progreso
         self._ultimo_radio_exportado: str | None = None
@@ -6795,11 +6841,17 @@ class PestanaImagen(QWidget):
             "anio_medula": self.spin_medula.value(),
             "anio_corteza": self.spin_corteza.value(),
             "dir_idx": self.combo_dir.currentIndex(),
+            **self._marcas_en_curso(),
         }
-        # La estimación de médula es de este radio, no del que venga después
+        # La estimación de médula y las anomalías son de este radio, no del
+        # que venga después
         if self._pith_estimacion:
             self.caminos_guardados[nombre]["pith"] = self._pith_estimacion
+            self.check_tiene_medula.setChecked(
+                bool(self._pith_estimacion.get("pith_medula_antes", False)))
             self._poner_estimacion_pith(None)
+        self.vista.anomalias = {}
+        self._marcas_por_recuperar = False
         if self._ultimo_radio_exportado is None:
             self._ultimo_radio_exportado = nombre
         item = QListWidgetItem(nombre)
@@ -6883,7 +6935,11 @@ class PestanaImagen(QWidget):
         self.datos_medidos = copy.deepcopy(datos["datos_medidos"])
         self.vista.cargar_camino_activo(datos["coords"], datos["es_salto"])
         self._poner_estimacion_pith(datos.get("pith"))
-        if self._ultimo_radio_exportado == nombre:
+        if self._ultimo_radio_exportado is None:
+            # El último exportado era el que estaba en progreso, que se
+            # descartó: su archivo queda como estaba
+            self._ultima_ruta_exportada = None
+        elif self._ultimo_radio_exportado == nombre:
             self._ultimo_radio_exportado = None
 
         if nombre in self.vista.items_caminos_inactivos:
@@ -6933,6 +6989,7 @@ class PestanaImagen(QWidget):
         self.combo_dir.blockSignals(False)
         self.spin_medula.blockSignals(False)
         self.spin_corteza.blockSignals(False)
+        self._poner_marcas(datos)  # después de los años: van por año
 
         self.input_codigo.setText(nombre)
         self._actualizar_grafico_rt()
@@ -7226,7 +7283,12 @@ class PestanaImagen(QWidget):
             return QMessageBox.warning(self, "Error", "No se encontraron coordenadas válidas.")
 
         self.vista.limpiar_historial()
-        self._poner_estimacion_pith(None)  # era del radio que se reemplaza
+        # Lo que sigue era del radio que se reemplaza
+        self._poner_estimacion_pith(None)
+        self.vista.anomalias = {}
+        self._marcas_por_recuperar = False
+        if self._ultimo_radio_exportado is None:
+            self._ultima_ruta_exportada = None
         ppm_antes = self.vista.pixeles_por_mm
         self.vista.pixeles_por_mm = dpi_pos / MM_POR_PULGADA
         self.vista.coordenadas_anillos = coords_px
@@ -7466,6 +7528,7 @@ class PestanaImagen(QWidget):
                     "anio_corteza": self.spin_corteza.value(),
                     "dir_idx": self.combo_dir.currentIndex(),
                     "codigo": self.input_codigo.text(),
+                    **self._marcas_en_curso(),
                 },
             }
             if self._pith_estimacion:
@@ -7526,6 +7589,7 @@ class PestanaImagen(QWidget):
                 )
                 self.spin_medula.blockSignals(False)
                 self.spin_corteza.blockSignals(False)
+                self._poner_marcas(activo)
 
             self._actualizar_grafico_rt()
             return True
@@ -7624,12 +7688,15 @@ class PestanaImagen(QWidget):
         try:
             self._escribir_radio(ruta, tipo, codigo, datos,
                                  coords_export, saltos_export)
-            QMessageBox.information(self, "Éxito", f"Exportado a:\n{ruta}")
             # Guardar sidecar junto al .rwl
             self._ultima_ruta_exportada = ruta
             self._ultimo_radio_exportado = (
                 None if seleccion == EN_PROGRESO else seleccion)
+            rescate = self._recuperar_marcas(ruta, self._ultimo_radio_exportado)
             self._guardar_sidecar_anom()
+            QMessageBox.information(
+                self, "Éxito", f"Exportado a:\n{ruta}"
+                + (f"\n\n{rescate}" if rescate else ""))
         except Exception as exc:
             logger.error("Error al exportar: %s", exc)
             QMessageBox.critical(self, "Error", f"Fallo al exportar:\n{exc}")
@@ -7858,7 +7925,7 @@ class PestanaImagen(QWidget):
             elif caja.clickedButton() is not b_reemplazar:
                 return
 
-        hechos, fallidos = [], []
+        hechos, fallidos, rescates = [], [], []
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             for nombre, ruta in rutas.items():
@@ -7869,6 +7936,9 @@ class PestanaImagen(QWidget):
                 try:
                     self._escribir_radio(ruta, tipo, codigo, datos, coords, saltos)
                     if tipo != "pos":
+                        rescate = self._recuperar_marcas(ruta, nombre)
+                        if rescate:
+                            rescates.append(f"{nombre}: {rescate}")
                         self._guardar_sidecar_anom(ruta, radio=nombre)
                     hechos.append(os.path.basename(ruta))
                 except Exception as exc:
@@ -7885,6 +7955,8 @@ class PestanaImagen(QWidget):
             texto += "\n\n" + "\n".join(f"  • {h}" for h in hechos[:15])
             if len(hechos) > 15:
                 texto += f"\n  … y {len(hechos) - 15} más"
+        if rescates:
+            texto += "\n\n" + "\n".join(rescates)
         if fallidos:
             texto += "\n\nNo se pudieron exportar:\n" + "\n".join(
                 f"  • {n}: {e}" for n, e in fallidos)
@@ -9305,25 +9377,24 @@ class PestanaImagen(QWidget):
         if not ruta_s:
             return  # No hay ruta — silencioso (serie aún no exportada)
         try:
-            anomalias = dict(self.vista.anomalias)
+            marcas = self._marcas_en_curso()
             codigo = self.input_codigo.text().strip()
             pith_est, medidos = self._pith_estimacion, self.datos_medidos
             if radio is not None:
                 codigo = radio
-                pith_est = self.caminos_guardados[radio].get("pith")
-                medidos = self.caminos_guardados[radio].get("datos_medidos", [])
-                anios = {d["anio"] for d in
-                         self.caminos_guardados[radio].get("datos_medidos", [])}
-                anomalias = {a: t for a, t in anomalias.items() if a in anios}
+                guardado = self.caminos_guardados[radio]
+                pith_est = guardado.get("pith")
+                medidos = guardado.get("datos_medidos", [])
+                # Los radios terminados antes de la 2.8.0 no traen casilleros:
+                # valen los de la barra, como entonces
+                marcas = {**marcas, "anomalias": {},
+                          **{k: guardado[k] for k in marcas if k in guardado}}
             datos = {
                 "code":    codigo,
                 "especie": self._especie_muestra or ESPECIE_SIN_REGISTRO,
-                "medula":  self.check_tiene_medula.isChecked(),
-                "corteza": self.check_tiene_corteza.isChecked(),
-                "anomalias": {
-                    str(anio): tipo
-                    for anio, tipo in anomalias.items()
-                },
+                "medula":  marcas["tiene_medula"],
+                "corteza": marcas["tiene_corteza"],
+                "anomalias": marcas["anomalias"],
             }
             # Agregar datos de estimación de médula si existen
             if pith_est:
@@ -9335,37 +9406,156 @@ class PestanaImagen(QWidget):
         except Exception as e:
             logger.warning("No se pudo guardar sidecar: %s", e)
 
-    def _cargar_sidecar_anom(self, ruta_rwl: str):
-        """Lee el .anom.json (oculto) y carga anomalías + checkboxes si existe."""
-        directorio = os.path.dirname(ruta_rwl)
-        nombre = os.path.basename(ruta_rwl)
-        ruta_s = os.path.join(directorio, f".{nombre}.anom.json")
-        # Retrocompatibilidad: buscar formato anterior (no oculto)
-        if not os.path.exists(ruta_s):
-            ruta_legacy = ruta_rwl + ".anom.json"
-            if os.path.exists(ruta_legacy):
-                ruta_s = ruta_legacy
-            else:
-                return
-        try:
-            with open(ruta_s, "r", encoding="utf-8") as fh:
-                datos = json.load(fh)
-            self.check_tiene_medula.setChecked(bool(datos.get("medula", False)))
-            self.check_tiene_corteza.setChecked(bool(datos.get("corteza", False)))
-            self.vista.anomalias = {
-                int(k): v for k, v in datos.get("anomalias", {}).items()
-            }
+    # ── Anomalías y casilleros de médula/corteza, por radio ───────────────
+
+    def _marcas_en_curso(self) -> dict:
+        """Anomalías y casilleros del radio en progreso, como se guardan."""
+        return {
+            "anomalias": {str(anio): tipo for anio, tipo
+                          in sorted(self.vista.anomalias.items())},
+            "tiene_medula": self.check_tiene_medula.isChecked(),
+            "tiene_corteza": self.check_tiene_corteza.isChecked(),
+            "marcas_completas": not self._marcas_por_recuperar,
+        }
+
+    def _poner_marcas(self, datos: dict):
+        """Deja en el radio en progreso las marcas guardadas en `datos`."""
+        self.vista.anomalias = {
+            int(anio): tipo
+            for anio, tipo in (datos.get("anomalias") or {}).items()}
+        # Los radios de antes de la 2.8.0 no traen casilleros: quedan los de
+        # la barra
+        for clave, casillero in (("tiene_medula", self.check_tiene_medula),
+                                 ("tiene_corteza", self.check_tiene_corteza)):
+            if clave in datos:
+                casillero.setChecked(bool(datos[clave]))
+        self._marcas_por_recuperar = (
+            bool(datos.get("datos_medidos")) and not datos.get("marcas_completas"))
+        self.vista._dibujar_anomalias()
+
+    def _casillero_cambiado(self, clave: str, valor: bool):
+        """El usuario marcó o desmarcó 🌱 Médula o 🪵 Corteza en la barra.
+
+        Con un radio en progreso, es de ese radio. Si no hay ninguno, puede
+        ser para los que acaba de terminar o para el que va a medir: se le
+        pregunta.
+        """
+        if not self.datos_medidos:
+            for nombre in self._radios_para_casillero(clave, valor):
+                self.caminos_guardados[nombre][clave] = valor
+        self._anomalias_modificadas()
+
+    def _radios_para_casillero(self, clave: str, valor: bool) -> list[str]:
+        nombres = list(self.caminos_guardados)
+        if all(self.caminos_guardados[n].get(clave) == valor for n in nombres):
+            return []
+        titulo = "🌱 Médula" if clave == "tiene_medula" else "🪵 Corteza"
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Question)
+        caja.setWindowTitle(titulo)
+        caja.setText(
+            f"No hay un radio en progreso. ¿A cuál le "
+            f"{'marcas' if valor else 'quitas'} «{titulo}»?")
+        b_ultimo = caja.addButton(f"Al último terminado ({nombres[-1]})",
+                                  QMessageBox.ButtonRole.AcceptRole)
+        b_todos = (caja.addButton(f"A los {len(nombres)} terminados",
+                                  QMessageBox.ButtonRole.ActionRole)
+                   if len(nombres) > 1 else None)
+        b_proximo = caja.addButton("Al próximo que mida",
+                                   QMessageBox.ButtonRole.RejectRole)
+        caja.setEscapeButton(b_proximo)
+        caja.exec()
+        elegido = caja.clickedButton()
+        if elegido is b_ultimo:
+            return [nombres[-1]]
+        return nombres if b_todos is not None and elegido is b_todos else []
+
+    def _recuperar_marcas(self, ruta_rwl: str, radio: str | None) -> str:
+        """Rescata las anomalías del archivo que se está por reemplazar.
+
+        Hasta la 2.8.0 las anomalías y los casilleros no se guardaban con la
+        imagen: solo quedaban en el archivo exportado, y volver a exportar el
+        radio lo dejaba vacío. Si el radio viene de entonces, lo que tenga el
+        archivo pasa al radio. Devuelve lo que hay que contarle al usuario.
+        """
+        guardado = None if radio is None else self.caminos_guardados[radio]
+        if (not self._marcas_por_recuperar if guardado is None
+                else guardado.get("marcas_completas")):
+            return ""
+        previo = self._leer_sidecar(ruta_rwl)
+        if previo is None:
+            return ""
+        del_archivo = {int(a): t for a, t in previo["anomalias"].items()
+                       if a.lstrip("-").isdigit()}
+        lista = lambda anios: ", ".join(str(a) for a in sorted(anios))
+
+        # El archivo puede ser de otra serie, y entonces no se mezclan. Hasta
+        # la 2.7 los radios terminados se anotaban con el código de la barra.
+        codigo = self.input_codigo.text().strip()
+        nombre = os.path.splitext(os.path.basename(ruta_rwl))[0]
+        propios = {codigo, radio or codigo}
+        if previo.get("code") not in propios and nombre not in propios:
+            return (f"El archivo reemplazado tenía anomalías de "
+                    f"«{previo.get('code')}» que no se pasaron a este radio: "
+                    f"{lista(del_archivo)}." if del_archivo else "")
+
+        medidos = (self.datos_medidos if guardado is None
+                   else guardado.get("datos_medidos", []))
+        anios = {d["anio"] for d in medidos}
+        actuales = (self.vista.anomalias if guardado is None else
+                    {int(a): t for a, t in guardado.get("anomalias", {}).items()})
+        nuevas = {a: t for a, t in del_archivo.items()
+                  if a in anios and a not in actuales}
+        juntas = {**nuevas, **actuales}
+        casilleros = {}
+        for clave, en_archivo, casillero in (
+                ("tiene_medula", "medula", self.check_tiene_medula),
+                ("tiene_corteza", "corteza", self.check_tiene_corteza)):
+            casilleros[clave] = bool(previo.get(en_archivo)) or (
+                casillero.isChecked() if guardado is None
+                else bool(guardado.get(clave, casillero.isChecked())))
+        if guardado is None:
+            self.vista.anomalias = juntas
+            self.check_tiene_medula.setChecked(casilleros["tiene_medula"])
+            self.check_tiene_corteza.setChecked(casilleros["tiene_corteza"])
+            self._marcas_por_recuperar = False
             self.vista._dibujar_anomalias()
-            # Restaurar la estimación de médula. Las anteriores a la 2.8 habían
-            # corrido los años de la serie y no se pueden deshacer igual.
-            if datos.get("pith_estimated") and datos.get("pith_anios_intactos"):
-                self._poner_estimacion_pith(
-                    {k: v for k, v in datos.items()
-                     if k.startswith("pith_") and k != "pith_anio_medula"})
-        except Exception as e:
-            logger.warning("No se pudo cargar sidecar: %s", e)
+        else:
+            guardado.update(
+                casilleros, marcas_completas=True,
+                anomalias={str(a): juntas[a] for a in sorted(juntas)})
+        self._guardar_estado()
+
+        partes = []
+        if nuevas:
+            partes.append("Se conservaron las anomalías que ya tenía el "
+                          f"archivo: {lista(nuevas)}.")
+        fuera = [a for a in del_archivo if a not in anios]
+        if fuera:
+            partes.append("Se perdieron estas, porque el radio ya no cubre "
+                          f"esos años: {lista(fuera)}.")
+        return " ".join(partes)
+
+    def _leer_sidecar(self, ruta_rwl: str) -> dict | None:
+        """El .anom.json que acompaña a `ruta_rwl`, o None si no hay."""
+        # Las primeras versiones no le ponían el punto inicial
+        for ruta in (self._ruta_sidecar(ruta_rwl), ruta_rwl + ".anom.json"):
+            if not os.path.exists(ruta):
+                continue
+            try:
+                with open(ruta, "r", encoding="utf-8") as fh:
+                    datos = json.load(fh)
+            except (OSError, ValueError) as e:
+                logger.warning("No se pudo leer %s: %s", ruta, e)
+                continue
+            # DendroLen usa ese segundo nombre con otra estructura
+            if isinstance(datos, dict) and isinstance(datos.get("anomalias"), dict):
+                return datos
+        return None
 
     def _anomalias_modificadas(self):
-        """Llamado desde la vista cuando el usuario cambia una anomalía."""
+        """Cambió una anomalía o un casillero: se guarda con la imagen y, si
+        el radio ya se exportó, en su archivo."""
+        self._guardar_estado()
         self._guardar_sidecar_anom()
 

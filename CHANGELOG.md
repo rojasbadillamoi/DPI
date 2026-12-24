@@ -437,6 +437,32 @@ con ella y va en el archivo de cada radio exportado. Vacía, el archivo dice
 No se toma del perfil `🌿` de la autodetección, porque ese puede llamarse
 «Conífera (defecto)» o «Lenga · tarugos». El `.rwl` no cambia.
 
+## 0.14 Las anomalías y los casilleros se guardan con cada radio **[error]**
+
+Las anomalías y los casilleros 🌱 Médula y 🪵 Corteza solo quedaban en el
+archivo `.anom.json` del radio exportado, que DPI no volvía a leer, aunque el
+manual decía que sí:
+
+- **Al cerrar y reabrir la imagen** no aparecían, y volver a exportar el radio
+  dejaba vacío el archivo que las tenía.
+- **Al terminar un radio**, las anomalías pasaban al siguiente, y los
+  casilleros que se escribían eran los de la barra, no los de ese radio.
+- **`🔖 Anom`** no ofrecía los radios terminados.
+- **Al cambiar los años, o agregar o borrar un límite**, la marca se quedaba en
+  el año y pasaba a otro anillo.
+
+Ahora se guardan con la imagen, en cada radio, y vuelven al abrirla o al editar
+el radio. Cada marca va con su anillo, también si se mueve su límite o se
+deshace el cambio. Un casillero que se cambia sin radio en progreso pregunta a
+cuál corresponde. La 🌱 que pone la estimación de médula es del radio estimado y
+no pasa al siguiente.
+
+Las anomalías de imágenes medidas con versiones anteriores se recuperan al
+volver a exportar el radio sobre su archivo: DPI avisa cuáles conservó y cuáles
+no, porque el radio ya no cubre esos años o el archivo es de otra serie. Si dos
+radios de la imagen tenían años en común, conviene revisarlas: el archivo pudo
+quedar con las del otro. El `.rwl` no cambia.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
