@@ -596,7 +596,7 @@ class DialogoMetodoPith(QDialog):
             self._actualizar_descripcion_metodo)
         self._actualizar_descripcion_metodo()
 
-        layout.addWidget(grp)
+        layout.addWidget(grp, 1)
 
         btns = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok |
