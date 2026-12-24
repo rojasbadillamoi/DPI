@@ -400,6 +400,12 @@ antes. Las anomalías, los casilleros de médula/corteza y el pith offset van
 automáticamente a un archivo lateral oculto `.<nombre>.anom.json`, que se
 vuelve a cargar solo cuando reimportas el `.rwl`.
 
+Arriba, en **Especie**, anotas la de la muestra: eliges una de la lista o
+escribes otra, que queda en la lista para la próxima vez. Vale para todos los
+radios de la imagen, se guarda con ella y va en ese mismo archivo lateral, como
+en DendroLen. Si la dejas vacía, el archivo dice «No registrada». No tiene que
+ver con el perfil `🌿` de la autodetección, que puede llamarse «Lenga · tarugos».
+
 En la misma ventana, `📦 Exportar todo…` guarda **todos los radios
 terminados** de la imagen de una vez, de dos maneras:
 

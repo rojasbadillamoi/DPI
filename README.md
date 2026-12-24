@@ -564,6 +564,7 @@ Archivo JSON **oculto** generado automáticamente junto a cada `.rwl` exportado.
 ```json
 {
   "code": "SERIE001",
+  "especie": "Araucaria araucana",
   "medula": true,
   "corteza": false,
   "anomalias": {
@@ -575,6 +576,8 @@ Archivo JSON **oculto** generado automáticamente junto a cada `.rwl` exportado.
   "pith_method": "arc"
 }
 ```
+
+`especie` es la que se anota en la ventana de exportar; si no se anotó, dice `"No registrada"`, igual que en DendroLen.
 
 Se mantiene compatibilidad retroactiva con el formato sin punto inicial (`.anom.json` anexado directamente al nombre del `.rwl`).
 

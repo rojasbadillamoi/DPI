@@ -61,6 +61,23 @@ TIPOS_ANOMALIA: dict[str, tuple[str, str, str]] = {
     "event":       ("★",  "Otro/Genérico", "#CC0000"),
 }
 
+# --- Especie de la muestra ---
+# La misma lista y la misma marca de «sin anotar» que DendroLen: los dos
+# programas escriben la especie en el archivo .anom.json y conviene que el
+# nombre salga igual. Las que escriba el usuario se agregan aparte.
+ESPECIE_SIN_REGISTRO = "No registrada"
+ESPECIES: list[str] = [
+    "Nothofagus obliqua",
+    "Nothofagus pumilio",
+    "Nothofagus dombeyi",
+    "Araucaria araucana",
+    "Fitzroya cupressoides",
+    "Pilgerodendron uviferum",
+    "Austrocedrus chilensis",
+    "Polylepis tarapacana",
+    "Cryptocarya alba",
+]
+
 # --- Colores (RGB tuples para pyqtgraph) ---
 COLORES_SERIES = [
     (255, 51, 51),

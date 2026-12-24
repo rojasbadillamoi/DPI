@@ -77,7 +77,7 @@ from constantes import (
     COLOR_GUIA, COLOR_CALIBRACION, COLOR_PUNTO_INACTIVO,
     COLOR_EWLW,
     COLORES_SERIES_INACTIVAS,
-    TIPOS_ANOMALIA,
+    TIPOS_ANOMALIA, ESPECIE_SIN_REGISTRO,
 )
 
 logger = logging.getLogger(__name__)
@@ -4228,6 +4228,10 @@ class PestanaImagen(QWidget):
         # Perfiles de especie para auto-detección
         self._perfiles_especie = cargar_perfiles()
         self._especie_activa: str = next(iter(self._perfiles_especie))
+        # Especie de la muestra, la de todos los radios de la imagen. No es
+        # `_especie_activa`, que es el perfil de la autodetección y puede
+        # llamarse «Conífera (defecto)» o «Lenga · tarugos».
+        self._especie_muestra: str = ""
         # Estimación de médula
         self._pith_estimacion: dict | None = None
         # Radio al que pertenece `_ultima_ruta_exportada`; None, el que está en
@@ -7468,6 +7472,8 @@ class PestanaImagen(QWidget):
                 datos["camino_activo"]["pith"] = self._pith_estimacion
             if getattr(self, "_estado_excentricidad", None):
                 datos["excentricidad"] = self._estado_excentricidad
+            if self._especie_muestra:
+                datos["especie"] = self._especie_muestra
             _js.guardar_json(self._ruta_json(), datos, indent=None)
         except Exception as exc:
             # Antes solo se atrapaba OSError. Este es el autoguardado del
@@ -7495,6 +7501,7 @@ class PestanaImagen(QWidget):
 
             self.caminos_guardados = datos.get("caminos_guardados", {})
             self._estado_excentricidad = datos.get("excentricidad") or {}
+            self._especie_muestra = str(datos.get("especie") or "")
             self.lista_caminos.clear()
             for nombre in self.caminos_guardados:
                 item = QListWidgetItem(nombre)
@@ -7532,7 +7539,8 @@ class PestanaImagen(QWidget):
     # -------------------------------------------------------------------------
 
     def _ejecutar_exportacion(self):
-        from dialogo_exportar import DialogoExportar, EN_PROGRESO
+        from dialogo_exportar import (
+            DialogoExportar, EN_PROGRESO, recordar_especie)
         opciones = []
         if self.datos_medidos:
             opciones.append(EN_PROGRESO)
@@ -7542,9 +7550,14 @@ class PestanaImagen(QWidget):
 
         dlg = DialogoExportar(
             opciones, n_terminados=len(self.caminos_guardados),
-            hay_en_progreso=bool(self.datos_medidos), parent=self)
+            hay_en_progreso=bool(self.datos_medidos), parent=self,
+            especie=self._especie_muestra)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        if dlg.especie != self._especie_muestra:
+            self._especie_muestra = dlg.especie
+            recordar_especie(dlg.especie)
+            self._guardar_estado()
         if dlg.accion == "todo":
             if dlg.juntos:
                 return self._exportar_juntos(dlg.formato)
@@ -9304,6 +9317,7 @@ class PestanaImagen(QWidget):
                 anomalias = {a: t for a, t in anomalias.items() if a in anios}
             datos = {
                 "code":    codigo,
+                "especie": self._especie_muestra or ESPECIE_SIN_REGISTRO,
                 "medula":  self.check_tiene_medula.isChecked(),
                 "corteza": self.check_tiene_corteza.isChecked(),
                 "anomalias": {

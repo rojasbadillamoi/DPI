@@ -425,6 +425,18 @@ Herramientas, y los que esconden la barra (`h`) y el gráfico (`g`).
 En una rodela inventada a la que le faltan 10 anillos, la referencia da ahora
 10 en los dos sentidos, y el `.rwl` sale idéntico antes y después de aceptar.
 
+## 0.13 La especie de la muestra **[nuevo]**
+
+DendroLen anota la especie en el archivo `.anom.json` que acompaña al `.rwl`, y
+DPI no lo hacía. Ahora la ventana de exportar tiene el campo **Especie**: se
+elige de la misma lista que en DendroLen o se escribe otra, que queda en la
+lista para la próxima vez. Vale para todos los radios de la imagen, se guarda
+con ella y va en el archivo de cada radio exportado. Vacía, el archivo dice
+«No registrada», como en DendroLen.
+
+No se toma del perfil `🌿` de la autodetección, porque ese puede llamarse
+«Conífera (defecto)» o «Lenga · tarugos». El `.rwl` no cambia.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

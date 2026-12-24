@@ -7,12 +7,13 @@ con el identificador que se le dio al terminarlo, o todos juntos en un solo
 archivo.
 """
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QLabel, QListWidget, QPushButton, QRadioButton, QVBoxLayout,
+    QButtonGroup, QComboBox, QCompleter, QDialog, QFormLayout, QGroupBox,
+    QHBoxLayout, QLabel, QListWidget, QPushButton, QRadioButton, QVBoxLayout,
 )
 
+from constantes import ESPECIE_SIN_REGISTRO, ESPECIES
 from estilos import SECUNDARIO_QSS
 
 # Formatos de «Exportar todo»: (texto, clave interna, extensión)
@@ -26,16 +27,85 @@ FORMATOS_TODO = [
 EN_PROGRESO = "Radio Actual (En progreso)"
 
 
+_CLAVE_ESPECIES = "especies_agregadas"
+
+
+def especies_conocidas() -> list[str]:
+    """Las de siempre más las que el usuario haya escrito antes."""
+    try:
+        guardadas = QSettings("MoiCedrus", "DPI").value(_CLAVE_ESPECIES, []) or []
+    except Exception:
+        guardadas = []
+    # Con un solo elemento, QSettings puede devolver el texto y no la lista
+    if isinstance(guardadas, str):
+        guardadas = [guardadas]
+    return ESPECIES + [e for e in guardadas if e not in ESPECIES]
+
+
+def normalizar_especie(texto: str) -> str:
+    """Especie tal como se guarda: sin espacios de más, y escrita como en la
+    lista si solo cambian las mayúsculas. Vacía si no se anotó ninguna."""
+    limpio = " ".join((texto or "").split())
+    if limpio.casefold() == ESPECIE_SIN_REGISTRO.casefold():
+        return ""
+    for e in especies_conocidas():
+        if e.casefold() == limpio.casefold():
+            return e
+    return limpio
+
+
+def recordar_especie(especie: str) -> None:
+    """Agrega a la lista una especie escrita a mano, para la próxima vez."""
+    conocidas = especies_conocidas()
+    if especie and especie not in conocidas:
+        QSettings("MoiCedrus", "DPI").setValue(
+            _CLAVE_ESPECIES,
+            [e for e in conocidas if e not in ESPECIES] + [especie])
+
+
+class _ComboEspecie(QComboBox):
+    """Lista de especies en la que también se puede escribir otra.
+
+    No cambia con la rueda del mouse, y Enter solo confirma lo escrito: en un
+    diálogo, si no, apretaría el botón de exportar.
+    """
+
+    def __init__(self, especie: str, parent=None):
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.addItems(especies_conocidas())
+        # Las coincidencias se ofrecen en una lista. Completar dentro del
+        # campo convertiría «Nothofagus» en «Nothofagus obliqua» sin avisar.
+        comp = self.completer()
+        comp.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        comp.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.lineEdit().setPlaceholderText(ESPECIE_SIN_REGISTRO)
+        self.lineEdit().setClearButtonEnabled(True)
+        self.setCurrentIndex(self.findText(especie) if especie else -1)
+        self.setEditText(especie)
+
+    def wheelEvent(self, evento):
+        evento.ignore()
+
+    def keyPressEvent(self, evento):
+        if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            evento.accept()
+            return
+        super().keyPressEvent(evento)
+
+
 class DialogoExportar(QDialog):
     """Elige qué exportar: un radio, o todos los terminados de una vez.
 
     Tras `exec()`, `accion` vale "uno" o "todo"; con "uno", `seleccion` es
     el radio elegido, y con "todo", `formato` es la clave del formato y
-    `juntos` dice si van todos en un solo archivo.
+    `juntos` dice si van todos en un solo archivo. `especie` es la de la
+    muestra, vacía si no se anotó.
     """
 
     def __init__(self, opciones: list[str], n_terminados: int,
-                 hay_en_progreso: bool, parent=None):
+                 hay_en_progreso: bool, parent=None, especie: str = ""):
         super().__init__(parent)
         self.setWindowTitle("Exportar")
         self.setMinimumWidth(420)
@@ -43,8 +113,27 @@ class DialogoExportar(QDialog):
         self.seleccion: str | None = None
         self.formato: str = FORMATOS_TODO[0][1]
         self.juntos: bool = False
+        self.especie: str = especie
 
         lay = QVBoxLayout(self)
+
+        # ── Especie ───────────────────────────────────────────────────
+        fila_esp = QHBoxLayout()
+        fila_esp.addWidget(QLabel("Especie:"))
+        self._combo_especie = _ComboEspecie(especie)
+        self._combo_especie.setToolTip(
+            "Especie de la muestra, para todos los radios de esta imagen.\n"
+            "Elige una o escribe otra: queda en la lista para la próxima vez.\n"
+            "No tiene que ver con el perfil 🌿 de la autodetección.")
+        fila_esp.addWidget(self._combo_especie, 1)
+        lay.addLayout(fila_esp)
+        nota_esp = QLabel(
+            "Se guarda con la imagen y va en el archivo .anom.json que "
+            "acompaña a cada radio exportado. Los .pos y «Todos en un "
+            "archivo» no llevan ese archivo.")
+        nota_esp.setWordWrap(True)
+        nota_esp.setStyleSheet(f"color: {SECUNDARIO_QSS};")
+        lay.addWidget(nota_esp)
 
         # ── Un radio ──────────────────────────────────────────────────
         g_uno = QGroupBox("Un radio")
@@ -157,12 +246,14 @@ class DialogoExportar(QDialog):
             return
         self.accion = "uno"
         self.seleccion = item.text()
+        self.especie = normalizar_especie(self._combo_especie.currentText())
         self.accept()
 
     def _todo(self):
         self.accion = "todo"
         self.formato = self._combo_fmt.currentData()
         self.juntos = self._rb_juntos.isChecked()
+        self.especie = normalizar_especie(self._combo_especie.currentText())
         self.accept()
 
 
