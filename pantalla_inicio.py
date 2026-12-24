@@ -2,53 +2,48 @@
 """
 pantalla_inicio.py — Pantalla de inicio de DPI.
 
-El avance de la carga es el logo mismo: parte apagado y se enciende desde el
-centro de la mira hacia afuera, anillo por anillo.
+El avance de la carga se ve en el marco del logo: cien marcas, como la escala
+de la mira, que se encienden en el sentido del reloj. Cada una es un 1 %.
 
 Solo importa PyQt6 y constantes, para aparecer antes de cargar lo pesado.
 """
 
 import importlib
+import math
 import os
 import sys
 import time
 
-from PyQt6.QtCore import QEventLoop, QPointF, QRectF, Qt
-from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter,
-                         QPainterPath, QPen, QPixmap)
+from PyQt6.QtCore import QEventLoop, QLineF, QPointF, QRectF, Qt
+from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPen,
+                         QPixmap)
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from constantes import (APP_SIGLA, APP_SUITE, VERSION, _base_recursos,
                         pixmap_icono)
 
 LOGO = "dpi_inicio.png"   # dpi_icon.png reducido a 720 px
-ANCHO, ALTO = 400, 416
+ANCHO, ALTO = 400, 428
 LADO = 360                # del logo
 X_LOGO, Y_LOGO = 20, 6
 
 # Geometría del logo, como fracción de su lado
-_CENTRO = (0.5020, 0.4969)    # centro de la mira
-_R_ANILLOS = 0.3805           # hasta dónde llegan los anillos
-_R_INTERIOR = 0.4480          # todo lo que hay dentro del marco metálico
-
-# Dónde queda cada anillo entre el centro y el borde de la madera
-_ANILLOS = (0.039, 0.071, 0.095, 0.125, 0.164, 0.214, 0.259, 0.296, 0.327,
-            0.370, 0.426, 0.476, 0.508, 0.536, 0.585, 0.630, 0.656, 0.689,
-            0.714, 0.742, 0.771, 0.799, 0.839, 0.878, 0.911, 0.952, 1.0)
+_CENTRO = (0.5028, 0.5020)
+_R_MARCO = (0.4480, 0.4849)   # borde interior y exterior del marco metálico
 
 # Qué se carga: mensaje, módulo, cuántos módulos trae consigo y qué parte del
 # tiempo toma. Las dos cifras se midieron en la 2.8.0 y solo reparten el
-# avance: si con otra versión de una biblioteca cambian, el logo se enciende
-# algo menos parejo y nada más.
+# avance: si con otra versión de una biblioteca cambian, las marcas se
+# encienden algo menos parejo y nada más.
 _ETAPAS = (
-    ("Cargando numpy", "numpy", 122, 0.08),
-    ("Cargando OpenCV", "cv2", 1, 0.13),
-    ("Cargando el motor de gráficos", "pyqtgraph", 296, 0.10),
-    ("Cargando pandas", "pandas", 360, 0.16),
-    ("Cargando la estadística", "scipy.stats", 567, 0.29),
-    ("Cargando la co-datación", "modulo_codatacion", 52, 0.15),
-    ("Cargando la medición", "modulo_medicion", 21, 0.09),
-)
+    ("Cargando numpy", "numpy", 122, 0.06),
+    ("Cargando OpenCV", "cv2", 1, 0.09),
+    ("Cargando el motor de gráficos", "pyqtgraph", 296, 0.08),
+    ("Cargando pandas", "pandas", 360, 0.11),
+    ("Cargando la estadística", "scipy.stats", 567, 0.21),
+    ("Cargando la co-datación", "modulo_codatacion", 52, 0.11),
+    ("Cargando la medición", "modulo_medicion", 21, 0.07),
+)   # el resto, hasta 1, es armar la ventana
 
 _ENTRE_CUADROS = 0.03   # segundos
 
@@ -64,23 +59,12 @@ class _Contador:
         return None
 
 
-def _apagado(logo: QImage) -> QImage:
-    """El logo en gris oscuro, con su misma transparencia."""
-    gris = (logo.convertToFormat(QImage.Format.Format_Grayscale8)
-            .convertToFormat(QImage.Format.Format_ARGB32_Premultiplied))
-    p = QPainter(gris)
-    p.fillRect(gris.rect(), QColor(0, 0, 0, 160))
-    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-    p.drawImage(0, 0, logo)
-    p.end()
-    return gris
-
-
-def _fuente(px: int) -> QFont:
+def _fuente(px: int, negrita: bool = False) -> QFont:
     f = QFont()
     f.setFamilies(["Ubuntu Sans", "Ubuntu", "Segoe UI", "Noto Sans",
                    "DejaVu Sans"])
     f.setPixelSize(px)
+    f.setBold(negrita)
     return f
 
 
@@ -104,17 +88,11 @@ class PantallaInicio(QWidget):
         logo = QPixmap(os.path.join(_base_recursos(), LOGO))
         if logo.isNull():
             logo = pixmap_icono(n)
-        self._encendido = self._apagado = QPixmap()
         if not logo.isNull():
-            img = logo.toImage().convertToFormat(
-                QImage.Format.Format_ARGB32_Premultiplied).scaled(
-                n, n, Qt.AspectRatioMode.IgnoreAspectRatio,
-                Qt.TransformationMode.SmoothTransformation)
-            img.setDevicePixelRatio(1.0)
-            self._encendido = QPixmap.fromImage(img)
-            self._apagado = QPixmap.fromImage(_apagado(img))
-            self._encendido.setDevicePixelRatio(self._escala)
-            self._apagado.setDevicePixelRatio(self._escala)
+            logo = logo.scaled(n, n, Qt.AspectRatioMode.IgnoreAspectRatio,
+                               Qt.TransformationMode.SmoothTransformation)
+            logo.setDevicePixelRatio(self._escala)
+        self._logo = logo
         self._ultimo = 0.0
         self._cuadro = self._pintar(_ETAPAS[0][0], 0.0)
 
@@ -125,26 +103,21 @@ class PantallaInicio(QWidget):
 
     # ── Avance ────────────────────────────────────────────────────────────
 
-    def avanzar(self, mensaje: str, fraccion: float, listo: bool = False):
-        """Enciende el logo hasta `fraccion` de los anillos.
-
-        Con 1.0 se enciende todo menos el marco, que queda para `listo`.
-        """
+    def avanzar(self, mensaje: str, fraccion: float):
         self._ultimo = time.monotonic()
-        self._cuadro = self._pintar(mensaje, fraccion, listo)
+        self._cuadro = self._pintar(mensaje, fraccion)
         self.repaint()
-        # Sin los clics ni las teclas, que no tienen a quién llegarle todavía
+        # Sin atender eventos, en Wayland el dibujo no llega a la pantalla.
+        # Los clics y las teclas no: todavía no tienen a quién llegarle.
         QApplication.processEvents(
             QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
 
     def cargar(self, etapas=_ETAPAS):
         """Importa los módulos de `etapas` mostrando el avance real."""
-        total = sum(parte for *_, parte in etapas)
         hecho = 0.0
         for mensaje, modulo, esperados, parte in etapas:
-            self.avanzar(mensaje, hecho / total)
-            self._importar(mensaje, modulo, esperados, hecho / total,
-                           parte / total)
+            self.avanzar(mensaje, hecho)
+            self._importar(mensaje, modulo, esperados, hecho, parte)
             hecho += parte
 
     def _importar(self, mensaje, modulo, esperados, desde, parte):
@@ -164,6 +137,12 @@ class PantallaInicio(QWidget):
         finally:
             sys.meta_path.remove(contador)
 
+    def armando_ventana(self, parte: float):
+        """Avance (0 a 1) de la ventana principal mientras se arma."""
+        desde = sum(etapa[3] for etapa in _ETAPAS)
+        self.avanzar("Listo" if parte >= 1 else "Preparando la ventana",
+                     desde + (1 - desde) * parte)
+
     def terminar(self, ventana: QWidget):
         """Se cierra cuando `ventana` ya está en la pantalla."""
         limite = time.monotonic() + 1.0
@@ -177,44 +156,72 @@ class PantallaInicio(QWidget):
 
     # ── Dibujo ────────────────────────────────────────────────────────────
 
-    def _pintar(self, mensaje: str, fraccion: float,
-                listo: bool = False) -> QPixmap:
+    def _pintar(self, mensaje: str, fraccion: float) -> QPixmap:
+        # Hacia abajo, para que el 100 % salga solo al final
+        porcentaje = min(max(int(fraccion * 100 + 1e-6), 0), 100)
         e = self._escala
         pix = QPixmap(round(ANCHO * e), round(ALTO * e))
         pix.setDevicePixelRatio(e)
         pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        p.drawPixmap(X_LOGO, Y_LOGO, self._encendido if listo else self._apagado)
-        n = min(int(fraccion * len(_ANILLOS) + 1e-6), len(_ANILLOS))
-        if n and not listo:
-            centro = QPointF(X_LOGO + _CENTRO[0] * LADO, Y_LOGO + _CENTRO[1] * LADO)
-            completo = n == len(_ANILLOS)
-            radio = LADO * (_R_INTERIOR if completo
-                            else _R_ANILLOS * _ANILLOS[n - 1])
-            circulo = QPainterPath()
-            circulo.addEllipse(centro, radio, radio)
-            p.setClipPath(circulo)
-            p.drawPixmap(X_LOGO, Y_LOGO, self._encendido)
-            p.setClipping(False)
-            if not completo:
-                p.setPen(QPen(QColor(255, 180, 90, 230), 1.8))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawEllipse(centro, radio, radio)
-
-        # Mensaje, versión y suite
-        pie = f"{APP_SIGLA} {VERSION}  ·  {APP_SUITE}"
-        w = min(QFontMetricsF(_fuente(10)).horizontalAdvance(pie) + 32, ANCHO)
-        caja = QRectF((ANCHO - w) / 2, ALTO - 42, w, 40)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(20, 18, 17, 225))
-        p.drawRoundedRect(caja, 12, 12)
-        for y, alto, px, color, texto in (
-                (4, 18, 12, "#e9d9c8", mensaje), (21, 15, 10, "#a89683", pie)):
-            p.setFont(_fuente(px))
-            p.setPen(QColor(color))
-            p.drawText(QRectF(caja.x(), caja.y() + y, w, alto),
-                       Qt.AlignmentFlag.AlignCenter, texto)
+        p.drawPixmap(X_LOGO, Y_LOGO, self._logo)
+        self._pintar_marcas(p, porcentaje)
+        self._pintar_pie(p, mensaje, porcentaje)
         p.end()
         return pix
+
+    @staticmethod
+    def _pintar_marcas(p: QPainter, encendidas: int):
+        """Cien marcas en el marco, desde arriba y en el sentido del reloj.
+
+        Las de 10 en 10 son más largas y las de 5 en 5, intermedias.
+        """
+        cx, cy = X_LOGO + _CENTRO[0] * LADO, Y_LOGO + _CENTRO[1] * LADO
+        r_int, r_ext = (r * LADO for r in _R_MARCO)
+        redondo = Qt.PenCapStyle.RoundCap
+        for i in range(100):
+            corta = 0.0 if i % 10 == 0 else 2.2 if i % 5 == 0 else 4.2
+            a = 2 * math.pi * i / 100
+            sen, cos = math.sin(a), math.cos(a)
+            r0, r1 = r_int + 2 + corta, r_ext - 3
+            linea = QLineF(QPointF(cx + r0 * sen, cy - r0 * cos),
+                           QPointF(cx + r1 * sen, cy - r1 * cos))
+            grosor = 3.0 if i % 10 == 0 else 2.1
+            if i < encendidas:
+                # Un borde oscuro, para que se lean donde el metal brilla
+                p.setPen(QPen(QColor(0, 0, 0, 110), grosor + 1.6,
+                              Qt.PenStyle.SolidLine, redondo))
+                p.drawLine(linea)
+                color = QColor("#FFB45A")
+            else:
+                color = QColor(0, 0, 0, 150)
+            p.setPen(QPen(color, grosor, Qt.PenStyle.SolidLine, redondo))
+            p.drawLine(linea)
+
+    @staticmethod
+    def _pintar_pie(p: QPainter, mensaje: str, porcentaje: int):
+        """Porcentaje, qué se está cargando, versión y suite."""
+        pie, px = f"{APP_SIGLA} {VERSION}  ·  {APP_SUITE}", 10
+        x_texto, margen = 90, 16
+        while px > 7 and (QFontMetricsF(_fuente(px)).horizontalAdvance(pie)
+                          > ANCHO - x_texto - margen):
+            px -= 1
+        w = (x_texto + margen
+             + QFontMetricsF(_fuente(px)).horizontalAdvance(pie))
+        caja = QRectF((ANCHO - w) / 2, ALTO - 50, w, 48)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 18, 17, 232))
+        p.drawRoundedRect(caja, 12, 12)
+        izquierda = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        for x, y, ancho, alto, fuente, color, lado, texto in (
+                (6, 0, x_texto - 10, 48, _fuente(23, True), "#FFB45A",
+                 Qt.AlignmentFlag.AlignCenter, f"{porcentaje} %"),
+                (x_texto, 7, w - x_texto, 18, _fuente(13), "#f0e3d5",
+                 izquierda, mensaje),
+                (x_texto, 26, w - x_texto, 15, _fuente(px), "#a89683",
+                 izquierda, pie)):
+            p.setFont(fuente)
+            p.setPen(QColor(color))
+            p.drawText(QRectF(caja.x() + x, caja.y() + y, ancho, alto),
+                       lado, texto)

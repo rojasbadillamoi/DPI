@@ -38,8 +38,13 @@ import modulo_interfaz as _ui
 class VentanaAnillos(QMainWindow):
     """Herramienta de medición de anillos y co-datación."""
 
-    def __init__(self):
+    def __init__(self, al_avanzar=None):
+        """`al_avanzar`, si se da, recibe de 0 a 1 cuánto va armado; lo usa
+        la pantalla de inicio. Las cifras son la parte del tiempo que toma
+        cada pestaña."""
         super().__init__()
+        avisar = al_avanzar or (lambda _parte: None)
+        avisar(0.0)
         self.setWindowTitle(
             f"{APP_NOMBRE} ({APP_SIGLA}) {VERSION} — Medición y Co-datación")
         if ruta_icono():
@@ -55,13 +60,14 @@ class VentanaAnillos(QMainWindow):
             self._modo_oscuro = _saved == "true" or _saved is True
         self.exportador = ExportadorDendro(self)
         self._aplicar_estilo()
-        self._construir_ui()
+        self._construir_ui(avisar)
         # Modo compacto (solo íconos) y escala de toda la interfaz. Los
         # controles van en la esquina de las pestañas principales para
         # tenerlos a mano en todas.
         _ui.iniciar(self)
         self._tabs.setCornerWidget(_ui.crear_controles(self),
                                    Qt.Corner.TopRightCorner)
+        avisar(1.0)  # antes de lo que sigue, que puede mostrar la ventana
         self._restaurar_geometria()
         # Tras «Reiniciar ahora» (cambio de escala), volver a abrir las
         # imágenes que estaban abiertas.
@@ -87,7 +93,7 @@ class VentanaAnillos(QMainWindow):
 
     # ── UI ────────────────────────────────────────────────────────────────
 
-    def _construir_ui(self):
+    def _construir_ui(self, avisar):
         self._tabs = QTabWidget()
         # Pestañas reordenables: el usuario puede arrastrarlas para cambiar su
         # orden (p. ej. mover Cronología al final si lo prefiere).
@@ -212,11 +218,13 @@ class VentanaAnillos(QMainWindow):
         layout_img.addWidget(self._tabs_imagenes)
 
         self._tabs.addTab(panel_imagenes, "📷 Imágenes y Medición")
+        avisar(0.25)
 
         # ── Pestaña Co-datación ───────────────────────────────────────────
         # Se crea ANTES que la de Cronología porque la pestaña Cronología le
         # pasa la cronología generada (set_cronologia_activa).
         self._tab_codatacion = PanelCodatacion(self)
+        avisar(0.65)
 
         # ── Pestaña Cronología ────────────────────────────────────────────
         # La generación de cronologías es una tarea distinta de la
@@ -226,12 +234,14 @@ class VentanaAnillos(QMainWindow):
         self._tabs.addTab(self._tab_cronologia, "🧭 Cronología")
 
         self._tabs.addTab(self._tab_codatacion, "📊 Co-Datación")
+        avisar(0.77)
 
         # ── Pestaña Skeleton (cofechado visual) ───────────────────────────
         # Banco de trabajo de cofechado con su propio selector de series.
         # Puede importar/enviar series desde/hacia Co-Datación.
         self._tab_skeleton = VentanaSkeletonPlot(self._tab_codatacion, parent=self)
         self._tabs.addTab(self._tab_skeleton, "🦴 Skeleton")
+        avisar(0.84)
 
         # ── Pestaña COFECHA (control de calidad de la colección) ──────────
         # Trabaja con la colección COMPLETA: es lo que permite construir el
@@ -243,6 +253,7 @@ class VentanaAnillos(QMainWindow):
             self._tabs.addTab(self._tab_cofecha, "📋 COFECHA")
         except Exception as _e:
             print("No se pudo cargar la pestaña COFECHA:", _e)
+        avisar(0.93)
         # El botón "Skeleton" de Co-Datación cambia a esta pestaña e importa
         # (opcionalmente preseleccionando el par marcado).
         self._tab_codatacion.ir_a_skeleton = self.ir_a_pestana_skeleton

@@ -463,18 +463,18 @@ no, porque el radio ya no cubre esos años o el archivo es de otra serie. Si dos
 radios de la imagen tenían años en común, conviene revisarlas: el archivo pudo
 quedar con las del otro. El `.rwl` no cambia.
 
-## 0.15 Pantalla de inicio: el logo se enciende con la carga **[nuevo]**
+## 0.15 Pantalla de inicio con el avance de la carga **[nuevo]**
 
-La pantalla de inicio mostraba el ícono y un texto. Ahora el avance es el logo
-mismo: parte apagado y se enciende desde el centro de la mira hacia afuera,
-anillo por anillo. El marco metálico se enciende al final, cuando la ventana
-está lista. El avance es el de la carga, no una animación aparte: cuenta los
-módulos que Python va cargando.
+La pantalla de inicio mostraba el ícono y un texto. Ahora es el logo, y el
+avance se ve en su marco: cien marcas, como la escala de la mira, que se
+encienden en el sentido del reloj, una por cada 1 %. Abajo van el porcentaje y
+lo que se está cargando. El avance es el de la carga, no una animación aparte:
+cuenta los módulos que Python va cargando y las pestañas que se van armando.
 
-Además DPI abre un segundo antes (de 2,9 a 1,9 s en el equipo de prueba, con los
+Además DPI abre un segundo antes (de 2,9 a 1,8 s en el equipo de prueba, con los
 archivos ya en memoria). La ventana de Qt que se usaba para esto,
 `QSplashScreen`, se queda esperando un segundo entero cada vez que se muestra;
-la nueva es una ventana común. El dibujo cuesta menos de 0,1 s.
+la nueva es una ventana común.
 
 ---
 

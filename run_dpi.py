@@ -32,10 +32,8 @@ def main():
     inicio.show()
     inicio.cargar()
 
-    inicio.avanzar("Preparando la ventana", 1.0)
     from main_anillos import VentanaAnillos
-    ventana = VentanaAnillos()
-    inicio.avanzar("Listo", 1.0, listo=True)
+    ventana = VentanaAnillos(al_avanzar=inicio.armando_ventana)
     ventana.show()
     inicio.terminar(ventana)
     sys.exit(app.exec())
