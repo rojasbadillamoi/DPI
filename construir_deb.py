@@ -59,6 +59,7 @@ for nombre in modulos:
     shutil.copy2(ORIGEN / nombre, LIB / nombre)
 shutil.copy2(ORIGEN / "species_profiles.json", LIB / "species_profiles.json")
 shutil.copy2(ORIGEN / "dpi.ico", LIB / "dpi.ico")
+shutil.copy2(ORIGEN / "dpi_inicio.png", LIB / "dpi_inicio.png")
 print(f"código: {len(modulos)} módulos")
 
 # ── 2. Íconos ─────────────────────────────────────────────────────────────

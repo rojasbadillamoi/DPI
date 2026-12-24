@@ -605,7 +605,8 @@ Diccionario JSON ubicado en el directorio del ejecutable. Ejemplo de entrada:
 
 ```
 .
-├── run_dpi.py                  # Lanzador con pantalla de inicio
+├── run_dpi.py                  # Lanzador
+├── pantalla_inicio.py          # Pantalla de inicio: el logo se enciende con la carga
 ├── main_anillos.py             # Ventana principal
 ├── modulo_medicion.py          # Visor interactivo, exportador, medición
 ├── modulo_codatacion.py        # Co-datación, skeleton, cronologías, spline

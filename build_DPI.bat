@@ -91,6 +91,7 @@ python -m PyInstaller ^
     --icon "iconos\dpi.ico" ^
     --add-data "species_profiles.json;." ^
     --add-data "iconos\dpi.ico;iconos" ^
+    --add-data "dpi_inicio.png;." ^
     --hidden-import "PyQt6.QtPrintSupport" ^
     --hidden-import "pyqtgraph.graphicsItems.ViewBox.axisCtrlTemplate_pyqt6" ^
     --hidden-import "pyqtgraph.graphicsItems.PlotItem.plotConfigTemplate_pyqt6" ^
