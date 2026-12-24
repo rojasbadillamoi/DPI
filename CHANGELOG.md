@@ -416,6 +416,11 @@ Herramientas, y los que esconden la barra (`h`) y el gráfico (`g`).
   medido.
 - **El archivo auxiliar** de un radio terminado se escribía con el código y la
   estimación del que estaba en progreso.
+- **La explicación de los métodos** decía que RG sobreestima porque los anillos
+  cercanos a la médula son más estrechos; es porque suelen ser más anchos.
+  Revisada con el artículo de Altman et al. (2016): los errores que da son sobre
+  la edad del árbol, son promedios y salen solo de *Quercus robur*. La ventana lo
+  dice ahora. Los cálculos no cambian.
 
 En una rodela inventada a la que le faltan 10 anillos, la referencia da ahora
 10 en los dos sentidos, y el `.rwl` sale idéntico antes y después de aceptar.

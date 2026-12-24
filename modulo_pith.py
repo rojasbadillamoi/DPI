@@ -449,7 +449,7 @@ class DialogoMetodoPith(QDialog):
         self.setWindowTitle("Estimar anillos faltantes hacia la médula")
         # Tamaño inicial razonable (cabe la descripción sin scrollear)
         self.setMinimumWidth(500)
-        self.resize(620, 520)
+        self.resize(640, 640)
         # Permitir que el usuario redimensione la ventana — el texto del
         # método se reacomoda con setWordWrap.
         self.setSizeGripEnabled(True)
@@ -503,6 +503,9 @@ class DialogoMetodoPith(QDialog):
         fl_dap.addRow("DAP:", self.spin_dap)
         self._tabs.addTab(tab_dap, "📏 Por DAP")
 
+        # El alto que sobra es para la explicación del método, no para las pestañas
+        self._tabs.setSizePolicy(QSizePolicy.Policy.Preferred,
+                                 QSizePolicy.Policy.Maximum)
         layout.addWidget(self._tabs)
 
         # ── Parámetros comunes ────────────────────────────────────────────
@@ -654,16 +657,17 @@ class DialogoMetodoPith(QDialog):
         if metodo == "rg":
             texto = (
                 "<b>RG (Radial Growth) — método estándar.</b><br>"
-                "Calcula los anillos faltantes dividiendo la distancia "
-                "faltante por el ancho promedio de los anillos medidos "
-                "que se usan (los N junto al arco marcado, contando "
-                "hacia la corteza). Es el método clásico que usa "
-                "CooRecorder y la mayoría del software de dendrocronología. "
+                "Divide la distancia faltante por el ancho promedio de los "
+                "anillos medidos que se usan (los N junto al arco marcado, "
+                "contando hacia la corteza). Es la cuenta de "
+                "<i>yrs.to.pith</i>, de dplR."
                 "<br><br>"
-                "<b>Sesgo conocido:</b> según Altman et al. (2016), tiende "
-                "a <b>sobreestimar</b> hasta ~27% porque los anillos "
-                "verdaderamente cercanos a la médula suelen ser más "
-                "estrechos que los medidos."
+                "<b>Sesgo conocido:</b> tiende a <b>sobreestimar</b>, porque "
+                "los anillos cercanos a la médula suelen ser más anchos que "
+                "los medidos. En los robles de Altman et al. (2016), con 5 "
+                "anillos, el error medio fue de 2 % de la edad del árbol si "
+                "faltaba el 10 % interno y de 19 % si faltaba la mitad. En un "
+                "árbol que creció suprimido de joven puede ser al revés."
             )
         elif metodo == "bai":
             texto = (
@@ -673,23 +677,27 @@ class DialogoMetodoPith(QDialog):
                 "que se usan. Toma en cuenta que un anillo más lejano de "
                 "la médula representa más área que uno cercano (porque la "
                 "circunferencia crece con el radio).<br><br>"
-                "<b>Sesgo conocido:</b> según Altman et al. (2016), tiende "
-                "a <b>subestimar</b> ~5-20% porque los anillos "
-                "medidos, al estar lejos de la médula, tienen "
-                "incrementos de área mucho mayores que los anillos faltantes."
+                "<b>Sesgo conocido:</b> tiende a <b>subestimar</b>, porque "
+                "los anillos medidos, al estar más lejos de la médula, tienen "
+                "incrementos de área mayores que los que faltan. En los "
+                "robles de Altman et al. (2016), con 5 anillos, el error "
+                "medio fue de 5 % de la edad del árbol si faltaba el 10 % "
+                "interno y de 17 % si faltaba la mitad."
             )
         else:  # promedio
             texto = (
                 "<b>Promedio RG+BAI — Altman et al. (2016).</b><br>"
-                "Calcula ambos métodos y los promedia. Aprovecha que RG "
-                "sobreestima y BAI subestima — los errores se cancelan "
-                "parcialmente.<br><br>"
-                "<b>Precisión:</b> según el paper original (Altman et al. "
-                "2016, <i>Forest Ecology and Management</i> 380:82-89), "
-                "este es el método más preciso, con error general "
-                "<b>&lt; 3.5%</b>. Recomendado especialmente cuando la "
-                "distancia faltante es grande y el arco está lejos del "
-                "primer anillo medido."
+                "Calcula ambos métodos y los promedia: como RG tiende a "
+                "sobreestimar y BAI a subestimar, los errores se compensan "
+                "en parte.<br><br>"
+                "<b>Precisión:</b> en ese estudio (<i>Forest Ecology and "
+                "Management</i> 380:82-89) fue el más preciso, con un error "
+                "medio de <b>hasta 3,5 %</b> de la edad del árbol, y su "
+                "ventaja creció con lo que faltaba de radio. Es un promedio "
+                "entre árboles: en uno solo el error puede ser mayor.<br><br>"
+                "<b>Límite:</b> se probó solo en roble europeo (<i>Quercus "
+                "robur</i>), que crece a plena luz. Los autores piden probarlo "
+                "en otras especies, sobre todo las tolerantes a la sombra."
             )
         self.desc_metodo.setText(texto)
 
