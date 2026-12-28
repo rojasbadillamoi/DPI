@@ -584,6 +584,33 @@ y las que solo se actualizan no cambian de lugar. La lista y el informe llevan
 el mismo orden: antes la lista iba ordenada y el informe seguía el del archivo,
 así que el Nº de una serie no correspondía a su lugar en la lista.
 
+## 0.24 📤 Pasar la medición a Co-Datación o a COFECHA sin guardarla **[nuevo]**
+
+`📤 Enviar ▾`, junto a `💾 Exp`, lleva la serie que se está midiendo a una de las
+dos pestañas y va a ella. No escribe ningún archivo ni termina el radio. También
+sirve para un radio terminado o para todos los de la imagen. Los anchos van a la
+milésima de mm, como en un `.rwl`: el informe de COFECHA sale idéntico al de la
+misma serie guardada y vuelta a abrir.
+
+Si después se cambian las marcas, al enviarla otra vez se actualiza la misma
+serie, en su lugar y con el informe recalculado, aunque el radio se haya
+terminado con otro nombre. Así un radio no entra dos veces a la colección. DPI
+pregunta antes de pisar una serie con el mismo nombre que vino de otra parte, o
+una que se corrigió en Co-Datación mientras también cambiaba la medición.
+
+Una serie enviada se puede guardar desde Medición o desde Co-Datación. Si se
+guarda desde Co-Datación, un mensaje avisa que en la medición no se ha guardado,
+dice qué se cambió y recomienda hacerlo sobre la imagen: un anillo insertado en
+Co-Datación lleva el ancho promedio, no uno medido. `Ir a la medición` lleva a la
+imagen, al año del cambio. Si la misma serie ya se guardó también desde Medición
+en esa sesión, no avisa.
+
+## 0.25 Las series enviadas desde Skeleton no aparecían en Co-Datación **[error]**
+
+El botón de Skeleton que las envía decía «Se enviaron N series», pero no las
+agregaba a la lista: quedaban en memoria, sin poder verlas, marcarlas ni
+quitarlas. Ahora aparecen, y si una ya estaba, se actualiza.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

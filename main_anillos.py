@@ -215,6 +215,7 @@ class VentanaAnillos(QMainWindow):
         self._tabs_imagenes.currentChanged.connect(self._al_cambiar_pestana)
         layout_img.addWidget(self._tabs_imagenes)
 
+        self._panel_imagenes = panel_imagenes
         self._tabs.addTab(panel_imagenes, "📷 Imágenes y Medición")
         avisar(0.25)
 
@@ -310,6 +311,33 @@ class VentanaAnillos(QMainWindow):
         """Cambia el foco a la pestaña de Cronología."""
         if hasattr(self, "_tab_cronologia"):
             self._tabs.setCurrentWidget(self._tab_cronologia)
+
+    def enviar_medicion(self, envios, lugar: str) -> bool:
+        """Pasa radios de la pestaña de medición a «Co-Datación» o «COFECHA»
+        sin guardarlos, y va a esa pestaña. False si se canceló."""
+        destino = (getattr(self, "_tab_cofecha", None) if lugar == "COFECHA"
+                   else self._tab_codatacion)
+        if destino is None or not destino.recibir_de_medicion(envios):
+            return False
+        self._tabs.setCurrentWidget(destino)
+        return True
+
+    def pestana_de_envio(self, envio):
+        """La imagen abierta de la que salió esa serie, o None si se cerró."""
+        abiertas = [p for p in (self._tabs_imagenes.widget(i) for i in
+                                range(self._tabs_imagenes.count()))
+                    if getattr(p, "ruta_imagen_actual", None) == envio.imagen]
+        return next((p for p in abiertas if p.radio_de_envio(envio)[0]),
+                    abiertas[0] if abiertas else None)
+
+    def ir_a_medicion(self, envio, anio=None):
+        """Va al radio del que salió esa serie, en la imagen."""
+        pestana = self.pestana_de_envio(envio)
+        if pestana is None:
+            return
+        self._tabs.setCurrentWidget(self._panel_imagenes)
+        self._tabs_imagenes.setCurrentWidget(pestana)
+        pestana.mostrar_envio(envio, anio)
 
     # ── Utilidad: Unir archivos .rwl ──────────────────────────────────────
 

@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
 
 import modulo_cofecha as _cof
 import modulo_cofecha_salida as _sal
+import modulo_envio as _env
 import modulo_interfaz as _ui
 from constantes import EXTENSIONES_SERIES
 from estilos import SECUNDARIO_QSS, color_secundario
@@ -208,6 +209,9 @@ class PestanaCofecha(QWidget):
         # Archivos cargados: COFECHA los imprime en la portada como "File of
         # DATED series", y era lo que DPI no mostraba.
         self._archivos: list[str] = []
+        # Las que llegaron de la pestaña de medición sin guardarse, como eran al
+        # llegar: {nombre: Envio}.
+        self._de_medicion: dict[str, _env.Envio] = {}
         self._construir_ui()
         self.setAcceptDrops(True)
 
@@ -875,9 +879,59 @@ class PestanaCofecha(QWidget):
                         nuevas.append(nombre)
                     origen[nombre] = ruta
                     self.series[nombre] = s
+                    self._de_medicion.pop(nombre, None)   # ya es de un archivo
         finally:
             QApplication.restoreOverrideCursor()
 
+        self._series_sumadas(nuevas, cambiadas, iguales)
+        if problemas:
+            resto = len(problemas) - 8
+            QMessageBox.warning(
+                self, "Archivos con problemas",
+                f"Series nuevas: {len(nuevas)}. "
+                f"Actualizadas: {len(cambiadas)}.\n\nRevisa:\n"
+                + "\n".join(problemas[:8])
+                + (f"\n… y {resto} más" if resto > 0 else ""))
+        self._parametros_cambiaron()
+
+    def recibir_de_medicion(self, envios: list[_env.Envio]) -> bool:
+        """Radios de la pestaña de medición, sin guardar en un archivo. Los que
+        ya se habían enviado se actualizan en su lugar. False si se canceló."""
+        pasos = _env.resolver(self, envios, self.series, self._de_medicion,
+                              "COFECHA")
+        if pasos is None:
+            return False
+        nuevas, cambiadas, iguales = [], [], []
+        for p in pasos:
+            if p.previa is not None:
+                # El radio se terminó con otro nombre: es la misma serie
+                self._de_medicion.pop(p.previa, None)
+                if p.nombre in self.series:
+                    del self.series[p.previa]
+                else:
+                    self.series = {(p.nombre if n == p.previa else n): s
+                                   for n, s in self.series.items()}
+            if not p.cambia:
+                iguales.append(p.nombre)
+                self._de_medicion.setdefault(p.nombre, p.envio)
+                continue
+            (cambiadas if p.nombre in self.series else nuevas).append(p.nombre)
+            self.series[p.nombre] = p.envio.serie.copy()
+            self._de_medicion[p.nombre] = p.envio
+            if p.envio.archivo not in self._archivos:
+                self._archivos.append(p.envio.archivo)
+        self._series_sumadas(nuevas, cambiadas, iguales)
+        if len(self.series) < 3:
+            self.lbl_resumen.setText(
+                self.lbl_resumen.text()
+                + "\nFaltan series: el análisis necesita al menos 3.")
+        self._elegir_serie(pasos[0].nombre)
+        self._parametros_cambiaron()
+        return True
+
+    def _series_sumadas(self, nuevas: list[str], cambiadas: list[str],
+                        iguales: list[str]):
+        """Pone arriba las nuevas y dice qué cambió en la lista."""
         if nuevas:
             arriba = sorted(nuevas, key=orden_alfanumerico)
             ya_estaban = [n for n in self.series if n not in set(nuevas)]
@@ -901,15 +955,6 @@ class PestanaCofecha(QWidget):
         if partes:
             self.lbl_resumen.setText(
                 self.lbl_resumen.text() + "\nRecién: " + " · ".join(partes))
-        if problemas:
-            resto = len(problemas) - 8
-            QMessageBox.warning(
-                self, "Archivos con problemas",
-                f"Series nuevas: {len(nuevas)}. "
-                f"Actualizadas: {len(cambiadas)}.\n\nRevisa:\n"
-                + "\n".join(problemas[:8])
-                + (f"\n… y {resto} más" if resto > 0 else ""))
-        self._parametros_cambiaron()
 
     @property
     def _nombre_archivo(self) -> str:
@@ -973,6 +1018,13 @@ class PestanaCofecha(QWidget):
                 f"{nombre}   ({int(s.index.min())}–{int(s.index.max())}, "
                 f"{len(s)} años)")
             it.setData(Qt.ItemDataRole.UserRole, nombre)
+            envio = self._de_medicion.get(nombre)
+            if envio is not None:
+                letra = it.font()
+                letra.setItalic(True)
+                it.setFont(letra)
+                it.setToolTip(f"📤 Viene de la medición de {envio.archivo}, "
+                              "sin pasar por un archivo.")
             self.lista.addItem(it)
             it.setSelected(nombre in elegidas)
         self.lista.blockSignals(False)
@@ -989,7 +1041,9 @@ class PestanaCofecha(QWidget):
 
     def quitar_seleccionadas(self):
         for it in self.lista.selectedItems():
-            self.series.pop(it.data(Qt.ItemDataRole.UserRole), None)
+            nombre = it.data(Qt.ItemDataRole.UserRole)
+            self.series.pop(nombre, None)
+            self._de_medicion.pop(nombre, None)
         self._refrescar_lista()
         self._parametros_cambiaron()
 
@@ -1077,6 +1131,7 @@ class PestanaCofecha(QWidget):
             if r != QMessageBox.StandardButton.Yes:
                 return
         self.series = {}
+        self._de_medicion = {}
         self._resultado = None
         self._informe = ""
         self._firma_resultado = None

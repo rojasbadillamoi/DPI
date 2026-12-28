@@ -19,6 +19,7 @@ import modulo_transformacion as _tr
 import modulo_quiebres as _qb
 import ficha_dendrored as _fd
 import modulo_historial as _hist
+import modulo_envio as _env
 import modulo_interfaz as _ui
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -7169,31 +7170,14 @@ class VentanaSkeletonPlot(QWidget):
         """Envía las series propias del skeleton al panel de Co-Datación."""
         if self._panel_cod is None or not self._series:
             return
-        enviadas = 0
-        for nombre, s in self._series.items():
-            df = pd.DataFrame({"Ancho_mm": s.values},
-                              index=pd.Index(s.index, name="Anio"))
-            try:
-                if (hasattr(self._panel_cod, "agregar_serie_externa")):
-                    self._panel_cod.agregar_serie_externa(nombre, df)
-                else:
-                    self._panel_cod.series_datos[nombre] = df
-                    if hasattr(self._panel_cod, "series_originales"):
-                        self._panel_cod.series_originales[nombre] = df.copy()
-                    if hasattr(self._panel_cod, "historial"):
-                        self._panel_cod.historial.registrar_carga(
-                            nombre, df, origen="skeleton plot")
-                enviadas += 1
-            except Exception:
-                pass
-        if hasattr(self._panel_cod, "actualizar_lista_series"):
-            try:
-                self._panel_cod.actualizar_lista_series()
-            except Exception:
-                pass
+        self._panel_cod.poner_series(
+            {nombre: pd.DataFrame({"Ancho_mm": s.values},
+                                  index=pd.Index(s.index, name="Anio"))
+             for nombre, s in self._series.items()},
+            origen="skeleton plot")
         QMessageBox.information(
             self, "Enviar a Co-Datación",
-            f"Se enviaron {enviadas} series a Co-Datación.")
+            f"Se enviaron {len(self._series)} series a Co-Datación.")
 
     def _refrescar_selectores(self):
         """Rellena los combos de referencia y flotante con las series propias,
@@ -8210,6 +8194,10 @@ class PanelCodatacion(QWidget):
         # Años que cada serie lleva movida con los botones − y + del gráfico.
         self._desfase_manual: dict[str, int] = {}
 
+        # Series que llegaron de la pestaña de medición sin guardarse, como
+        # eran al llegar: {nombre: Envio}.
+        self._de_medicion: dict[str, _env.Envio] = {}
+
         # Historial auditable: cada carga y cada cambio a una serie, con sus
         # parámetros. Se escribe en el archivo de la sesión a medida que pasa.
         self.historial = _hist.Historial()
@@ -9193,6 +9181,73 @@ class PanelCodatacion(QWidget):
             msg += "\n\nErrores:\n" + "\n".join(errores)
             QMessageBox.warning(self, "Carga con errores", msg)
 
+    def poner_series(self, series: dict[str, pd.DataFrame], origen: str,
+                     parametros: dict | None = None):
+        """Suma series que no vienen de un archivo. La que ya estaba pasa a
+        tener estos valores y queda en su lugar de la lista."""
+        en_lista = {self.lista_series.item(i).text()
+                    for i in range(self.lista_series.count())}
+        cambiadas = set()
+        self.lista_series.blockSignals(True)
+        for nombre, df in series.items():
+            previa = self.series_datos.get(nombre)
+            if previa is None or not previa.equals(df):
+                if previa is not None:
+                    cambiadas.add(nombre)
+                    self._desfase_manual.pop(nombre, None)
+                self.series_datos[nombre] = df.copy()
+                self.series_originales[nombre] = df.copy()
+                self.historial.registrar_carga(nombre, df, origen=origen,
+                                               parametros=parametros)
+            if nombre not in en_lista:
+                item = QListWidgetItem(nombre)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Unchecked)
+                self.lista_series.addItem(item)
+        self.lista_series.blockSignals(False)
+        if cambiadas & {self._nombre_referencia, self._nombre_problema}:
+            self._olvidar_resultados_de(cambiadas)
+        self.graficar_series()
+
+    def recibir_de_medicion(self, envios: list[_env.Envio]) -> bool:
+        """Radios de la pestaña de medición, sin guardar en un archivo. Los que
+        ya se habían enviado se actualizan. False si se canceló."""
+        if self._prueba_activa and (
+                self._prueba_nombre in self._de_medicion
+                or self._prueba_nombre in {e.nombre for e in envios}):
+            self._descartar_prueba(silencioso=True)
+        pasos = _env.resolver(self, envios, self.series_datos,
+                              self._de_medicion, "Co-Datación")
+        if pasos is None:
+            return False
+        for p in pasos:
+            if p.previa is not None:
+                self._quitar_series({p.previa})
+        for p in pasos:
+            if p.cambia:
+                self.poner_series(
+                    {p.nombre: p.envio.tabla()},
+                    origen=f"la medición de {p.envio.archivo}",
+                    parametros={"imagen": p.envio.archivo,
+                                "radio": p.envio.nombre})
+            # La que ya estaba conserva cómo era al llegar: contra eso se mira
+            # si se corrigió aquí.
+            if p.cambia or p.nombre not in self._de_medicion:
+                self._de_medicion[p.nombre] = p.envio
+        # Dibujadas y elegidas, listas para comparar
+        recibidas = {p.nombre for p in pasos}
+        self.lista_series.blockSignals(True)
+        self.lista_series.clearSelection()
+        for i in range(self.lista_series.count()):
+            item = self.lista_series.item(i)
+            if item.text() in recibidas:
+                item.setCheckState(Qt.CheckState.Checked)
+                item.setSelected(True)
+                self.lista_series.scrollToItem(item)
+        self.lista_series.blockSignals(False)
+        self.graficar_series()
+        return True
+
     def _leer_como_columnas_o_tabular(self, ruta: str, base_nombre: str) -> dict:
         """Si el archivo tiene múltiples columnas de valor, cada una como serie separada."""
         try:
@@ -9630,24 +9685,22 @@ class PanelCodatacion(QWidget):
         if not items:
             return
 
-        nombres_a_eliminar = [item.text() for item in items]
-        nombres_set = set(nombres_a_eliminar)
+        self._quitar_series({item.text() for item in items})
+        self.graficar_series()
 
-        for nombre in nombres_a_eliminar:
+    def _quitar_series(self, nombres_set: set[str]):
+        """Saca series de la memoria y de la lista, sin redibujar."""
+        for nombre in [n for n in self.series_datos if n in nombres_set]:
             df_quitada = self.series_datos.pop(nombre, None)
             if df_quitada is not None:
                 self.historial.registrar_quitada(nombre, df_quitada)
             self.series_originales.pop(nombre, None)
             self._desfase_manual.pop(nombre, None)
+            self._de_medicion.pop(nombre, None)
 
         for i in range(self.lista_series.count() - 1, -1, -1):
             if self.lista_series.item(i).text() in nombres_set:
                 self.lista_series.takeItem(i)
-
-        if self._nombre_referencia in nombres_set:
-            self._nombre_referencia = ""
-        if self._nombre_problema in nombres_set:
-            self._nombre_problema = ""
 
         if (self._nombre_cronologia_activa and
                 f"📚 {self._nombre_cronologia_activa}" in nombres_set):
@@ -9657,8 +9710,14 @@ class PanelCodatacion(QWidget):
             self.lbl_info_crono.setVisible(False)
             self.btn_eps_crono.setEnabled(False)
 
-        self.graficar_series()
+        self._olvidar_resultados_de(nombres_set)
 
+    def _olvidar_resultados_de(self, nombres_set: set[str]):
+        """Borra la comparación en pantalla si era de alguna de esas series."""
+        if self._nombre_referencia in nombres_set:
+            self._nombre_referencia = ""
+        if self._nombre_problema in nombres_set:
+            self._nombre_problema = ""
         necesita_limpiar = (
             not self._nombre_referencia or not self._nombre_problema or
             self._nombre_referencia not in self.series_datos or
@@ -9807,8 +9866,9 @@ class PanelCodatacion(QWidget):
             f"Ahora va de {int(df_nuevo.index.min())} a {int(df_nuevo.index.max())}."
         )
 
-    def _exportar_una_serie(self, nombre: str):
-        """Exporta UNA serie por nombre (usado al exportar varias a la vez)."""
+    def _exportar_una_serie(self, nombre: str) -> str | None:
+        """Exporta UNA serie por nombre (usado al exportar varias a la vez).
+        Devuelve la ruta, o None si no se guardó."""
         prev = self.lista_series.currentItem()
         for i in range(self.lista_series.count()):
             it = self.lista_series.item(i)
@@ -9816,7 +9876,7 @@ class PanelCodatacion(QWidget):
                 self.lista_series.setCurrentItem(it)
                 break
         try:
-            self._exportar_serie_por_nombre(nombre)
+            return self._exportar_serie_por_nombre(nombre)
         finally:
             if prev is not None:
                 self.lista_series.setCurrentItem(prev)
@@ -9848,19 +9908,120 @@ class PanelCodatacion(QWidget):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
             if resp != QMessageBox.StandardButton.Yes:
                 return
-            for nom in seleccionadas:
-                self._exportar_una_serie(nom)
+            guardadas = {nom: self._exportar_una_serie(nom)
+                         for nom in seleccionadas}
+            self._avisar_falta_medicion(guardadas)
             return
 
-        self._exportar_serie_por_nombre(seleccionadas[0])
+        nombre = seleccionadas[0]
+        # Si viene de una medición, el aviso dice las dos cosas: dónde quedó y
+        # qué falta.
+        ruta = self._exportar_serie_por_nombre(
+            nombre, avisar=nombre not in self._de_medicion)
+        self._avisar_falta_medicion({nombre: ruta})
 
-    def _exportar_serie_por_nombre(self, nombre: str):
-        """Cuerpo real de la exportación, para una serie ya elegida."""
+    def _cambios_desde_medicion(self, nombre: str) -> list[str]:
+        """Lo que se le hizo aquí a una serie desde que llegó de la medición."""
+        cambios: list[str] = []
+        al_llegar = None
+        for f in self.historial.filas([nombre]):
+            huella = (f["despues"] or {}).get("huella")
+            if f["operacion"] in ("cargar", "generar"):
+                cambios, al_llegar = [], huella
+            elif huella == al_llegar:
+                cambios = []   # se deshizo todo
+            elif f["operacion"] != "sin_registrar":
+                cambios.append(f["descripcion"])
+        return cambios
+
+    def _avisar_falta_medicion(self, guardadas: dict[str, str | None]):
+        """Después de guardar desde aquí: la medición sobre la imagen no sabe de
+        lo que se corrigió en esta pestaña. Lo dice, con la lista de cambios, y
+        ofrece ir a hacerlos ahí. `guardadas` es {serie: ruta o None}."""
+        ventana = self._ventana_padre
+        avisos, ir_a, hay_cambios = [], None, False
+        for nombre, ruta in guardadas.items():
+            envio = self._de_medicion.get(nombre)
+            if ruta is None or envio is None:
+                continue
+            datos = self.series_datos[nombre]
+            pestana = ventana.pestana_de_envio(envio)
+            medida = pestana.medida_de_envio(envio) if pestana else None
+            anio = None
+            texto = f"«{nombre}» quedó guardada en:\n{ruta}\n\n"
+            cambios = ""
+            if not _env.iguales(envio.serie, datos):
+                hechos = self._cambios_desde_medicion(nombre)
+                cambios = "\n".join(f"  • {c}" for c in hechos[:8])
+                if len(hechos) > 8:
+                    cambios += f"\n  … y {len(hechos) - 8} más"
+            if medida is not None and _env.iguales(medida[1], datos):
+                if pestana.exportada_igual(medida[0], datos):
+                    if len(guardadas) == 1:
+                        QMessageBox.information(self, "Éxito",
+                                                f"Exportado a:\n{ruta}")
+                    continue   # guardada en los dos lados, y es la misma
+                texto += (
+                    "En la pestaña de medición no se ha guardado en esta "
+                    "sesión. Los anchos son los mismos que están marcados "
+                    f"sobre «{envio.archivo}».")
+            else:
+                hay_cambios = True
+                if medida is None:
+                    texto += (
+                        "En la pestaña de medición NO se ha guardado, y el "
+                        f"radio ya no está abierto («{envio.archivo}»).")
+                elif _env.iguales(medida[1], envio.serie):
+                    texto += (
+                        "En la pestaña de medición NO se ha guardado: los "
+                        f"anillos marcados sobre «{envio.archivo}» siguen como "
+                        "antes.")
+                else:
+                    texto += (
+                        "En la pestaña de medición NO se ha guardado, y los "
+                        f"anillos marcados sobre «{envio.archivo}» no coinciden "
+                        "con esta serie.")
+                if cambios:
+                    texto += f" Lo que cambiaste aquí:\n{cambios}"
+                if medida is not None:
+                    anio = _env.primer_cambio(medida[1], datos)
+            avisos.append(texto)
+            if ir_a is None and medida is not None:
+                ir_a = (envio, anio)
+        if not avisos:
+            return
+
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Warning)
+        caja.setWindowTitle("Falta guardar en la medición")
+        caja.setText("\n\n".join(avisos[:4]) + (
+            f"\n\n… y {len(avisos) - 4} series más en la misma situación."
+            if len(avisos) > 4 else ""))
+        caja.setInformativeText(
+            ("Se recomienda hacer los cambios sobre la imagen y guardar desde "
+             "ahí" if hay_cambios else "Se recomienda guardar desde ahí")
+            + ", para asegurarte de que las marcas de los anillos quedaron "
+            "bien puestas.")
+        b_ir = (caja.addButton("Ir a la medición",
+                               QMessageBox.ButtonRole.ActionRole)
+                if ir_a else None)
+        b_ok = caja.addButton("Entendido", QMessageBox.ButtonRole.AcceptRole)
+        caja.setDefaultButton(b_ir or b_ok)
+        caja.setEscapeButton(b_ok)
+        _ensanchar_dialogo(caja, minimo=560)
+        caja.exec()
+        if b_ir is not None and caja.clickedButton() is b_ir:
+            ventana.ir_a_medicion(*ir_a)
+
+    def _exportar_serie_por_nombre(self, nombre: str,
+                                   avisar: bool = True) -> str | None:
+        """Cuerpo real de la exportación, para una serie ya elegida. Devuelve
+        la ruta, o None si no se guardó."""
         df = self.series_datos.get(nombre)
         if df is None or df.empty:
             QMessageBox.warning(self, "Sin datos",
                                 f"'{nombre}' no tiene datos para exportar.")
-            return
+            return None
         es_crono = nombre.startswith("📚 ")
 
         # ¿El modo COFECHA aplica a este tipo (serie/cronología)?
@@ -9885,7 +10046,7 @@ class PanelCodatacion(QWidget):
             b_cancel = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
             box.exec()
             if box.clickedButton() is b_cancel:
-                return
+                return None
             exportar_std = box.clickedButton() is b_std
 
         # ── Exportar ESTANDARIZADA (índice residual COFECHA, 2 columnas) ──
@@ -9893,11 +10054,10 @@ class PanelCodatacion(QWidget):
             serie_std = aplicar_modo_cofecha(
                 df["Ancho_mm"], **self._modo_cofecha_params)
             nombre_limpio = nombre.replace("📚 ", "").strip()
-            self._guardar_serie_2col(
+            return self._guardar_serie_2col(
                 serie_std, f"{nombre_limpio}_cofecha",
                 "Exportar serie estandarizada (COFECHA)",
                 estandarizada=True)
-            return
 
         # ── Cronologías → formato 2-columnas con coma decimal ──
         if es_crono:
@@ -9912,27 +10072,27 @@ class PanelCodatacion(QWidget):
             tag = {"residual": "RES", "standard": "STD",
                    "raw": "RAW"}.get((tipo_c or "").lower(), "")
             nombre_archivo = f"{nombre_limpio}_{tag}" if tag else nombre_limpio
-            self._guardar_serie_2col(
+            return self._guardar_serie_2col(
                 pd.to_numeric(df["Ancho_mm"], errors="coerce"),
                 nombre_archivo, "Exportar cronología", estandarizada=False)
-            return
 
         # ── Series normales → exportador Tucson (anchos crudos en mm) ──
         mediciones = [{"anio": int(idx), "ancho_mm": float(val)}
                       for idx, val in df["Ancho_mm"].items()]
         exp = getattr(self._ventana_padre, "exportador", None)
         if exp:
-            exp.exportar_datos(nombre, mediciones)
-        else:
-            QMessageBox.information(self, "Sin exportador",
-                                    "No hay un exportador disponible.")
+            return exp.exportar_datos(nombre, mediciones, avisar=avisar)
+        QMessageBox.information(self, "Sin exportador",
+                                "No hay un exportador disponible.")
+        return None
 
     def _guardar_serie_2col(self, serie, nombre_archivo, titulo,
-                             estandarizada=False):
+                             estandarizada=False) -> str | None:
         """Guarda una serie en formato 2 columnas (Año, Valor) con coma
         decimal. Usado para cronologías y para series estandarizadas
         COFECHA (que son índices residuales adimensionales, no anchos en
-        mm, por lo que NO van por el exportador Tucson)."""
+        mm, por lo que NO van por el exportador Tucson). Devuelve la ruta, o
+        None si no se guardó."""
         ruta_default = os.path.join(_ultima_carpeta(), f"{nombre_archivo}.txt")
         ruta, fmt = QFileDialog.getSaveFileName(
             self, titulo, ruta_default,
@@ -9943,7 +10103,7 @@ class PanelCodatacion(QWidget):
             options=QFileDialog.Option.DontUseNativeDialog,
         )
         if not ruta:
-            return
+            return None
         ruta = _asegurar_extension(ruta, fmt)
         _ultima_carpeta(ruta)
         ext = os.path.splitext(ruta)[1].lower()
@@ -9974,8 +10134,10 @@ class PanelCodatacion(QWidget):
                 self, "✅ Serie exportada",
                 f"Archivo guardado:\n{ruta}\n\n{nota}\n"
                 f"Años: {len(df_export)}")
+            return ruta
         except Exception as exc:
             QMessageBox.critical(self, "Error", f"No se pudo guardar:\n{exc}")
+            return None
 
     # -------------------------------------------------------------------------
     # SIMULADOR MANUAL
@@ -10164,6 +10326,14 @@ class PanelCodatacion(QWidget):
                 # Restaurar color normal del tema
                 item.setForeground(COLOR_NORMAL)
 
+            # En cursiva, las que vienen de una medición sin guardar
+            envio = self._de_medicion.get(nombre)
+            letra = item.font()
+            letra.setItalic(envio is not None)
+            item.setFont(letra)
+            if envio is not None:
+                tooltip += (f"\n\n📤 Viene de la medición de {envio.archivo}, "
+                            "sin pasar por un archivo.")
             item.setToolTip(tooltip)
 
     def graficar_series(self):

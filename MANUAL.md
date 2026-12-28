@@ -435,6 +435,26 @@ el aviso final te lo dice.
 El progreso se guarda solo mientras mides, en un archivo lateral junto a la
 imagen. Si se cierra el programa, al reabrir la imagen está todo.
 
+### Revisar la serie antes de guardarla
+
+`📤 Enviar ▾`, junto a `💾 Exp`, pasa la medición a
+[Co-Datación](#5-co-datación) o a [COFECHA](#8-cofecha) sin guardarla en un
+archivo y sin terminar el radio. El menú ofrece el que estás midiendo, el que
+tengas elegido en la lista de radios y, si hay más de uno, todos los de la
+imagen. La serie lleva el código de la barra de arriba, o el identificador del
+radio si ya lo terminaste. Va el ancho total; EW/LW y anomalías solo salen con
+`💾 Exp`.
+
+En la pestaña de destino queda en *cursiva*, para distinguirla de las que
+vienen de un archivo. Si después mueves una marca, envíala otra vez: se
+actualiza la misma serie, aunque le hayas cambiado el nombre al terminar el
+radio. No se actualiza sola.
+
+Cuando esté lista, lo mejor es corregir las marcas sobre la imagen y guardar con
+`💾 Exp`. También puedes guardarla desde Co-Datación, pero lo que corriges ahí no
+cambia la imagen: DPI te avisa que en la medición no se ha guardado, te dice qué
+cambiaste y con `Ir a la medición` te lleva al radio, en ese año.
+
 ### Excentricidad e inclinación de la rodela
 
 `🔧 Herramientas → ⊙ Excentricidad de la rodela` abre la rodela con un panel
@@ -505,7 +525,8 @@ año a año) y, si se probaron varios pares, uno por par (`_pares.csv`).
 
 Cargas las series (`.rwl`, `.txt`, `.wid`), designas una como maestra, y el
 panel de abajo muestra la **correlación móvil**: la r de cada ventana de 40
-años a lo largo de la serie.
+años a lo largo de la serie. La que estás midiendo puedes traerla
+[sin guardarla](#revisar-la-serie-antes-de-guardarla).
 
 Los colores de los segmentos:
 
@@ -734,7 +755,8 @@ arrastrar la carpeta: se toman los archivos de series que tiene directamente
 dentro, no los de sus subcarpetas. Se suman a las que ya estaban, y una serie
 con el mismo nombre se reemplaza por la del archivo. Si ya había un informe, se
 vuelve a calcular solo al agregar o quitar series. Bajo la lista queda cuántas
-eran nuevas, cuántas se actualizaron y cuáles.
+eran nuevas, cuántas se actualizaron y cuáles. La que estás midiendo puedes
+traerla [sin guardarla](#revisar-la-serie-antes-de-guardarla).
 
 Lo que cargas junto queda en orden alfanumérico, y lo que agregas después va
 arriba, en la lista y en el informe. El Nº de cada serie es su lugar en la lista,

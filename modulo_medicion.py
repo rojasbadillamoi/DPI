@@ -11,6 +11,7 @@ import os
 import math
 import json
 import re
+import uuid
 import logging
 import copy
 
@@ -32,7 +33,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QComboBox, QButtonGroup, QLineEdit, QListWidget,
     QSplitter, QListWidgetItem, QToolTip, QGraphicsEllipseItem,
-    QDialog, QDialogButtonBox,
+    QDialog, QDialogButtonBox, QMenu,
 )
 from PyQt6.QtGui import (
     QImage, QPixmap, QPainter, QPen, QColor, QBrush,
@@ -44,6 +45,7 @@ from estilos import SECUNDARIO_QSS, color_secundario
 import json_seguro as _js
 import estilos_graficos as _gr
 import modulo_interfaz as _ui
+import modulo_envio as _env
 from modulo_codatacion import leer_archivo_tucson, leer_wid
 from modulo_autodeteccion import (
     cargar_perfiles, guardar_perfiles,
@@ -244,8 +246,12 @@ class ExportadorDendro:
         self._parent = ventana_padre
 
     def exportar_datos(self, id_serie: str, lista_mediciones: list[dict],
-                        anchos_ewlw: list | None = None):
+                        anchos_ewlw: list | None = None,
+                        avisar: bool = True) -> str | None:
         """Exporta mediciones a Tucson, CSV o Excel.
+
+        Devuelve la ruta del archivo, o None si se canceló o falló. Con
+        `avisar=False` no muestra el mensaje de éxito: lo da quien llama.
 
         Parameters
         ----------
@@ -262,7 +268,8 @@ class ExportadorDendro:
             (codigo.rwl + codigo_EW.rwl + codigo_LW.rwl).
         """
         if not lista_mediciones:
-            return QMessageBox.warning(self._parent, "Error", "No hay mediciones para exportar.")
+            QMessageBox.warning(self._parent, "Error", "No hay mediciones para exportar.")
+            return None
 
         datos = sorted(lista_mediciones, key=lambda d: d["anio"])
         anios = [d["anio"] for d in datos]
@@ -284,7 +291,7 @@ class ExportadorDendro:
             options=QFileDialog.Option.DontUseNativeDialog,
         )
         if not ruta:
-            return
+            return None
 
         ruta = _asegurar_extension(ruta, fmt)
         _ultima_carpeta(ruta)
@@ -322,10 +329,13 @@ class ExportadorDendro:
                             id_serie, anios, anchos_ewlw, ruta
                         )
 
-            QMessageBox.information(self._parent, "Éxito", f"Exportado a:\n{ruta}")
+            if avisar:
+                QMessageBox.information(self._parent, "Éxito", f"Exportado a:\n{ruta}")
+            return ruta
         except Exception as exc:
             logger.error("Error al exportar: %s", exc)
             QMessageBox.critical(self._parent, "Error", f"Fallo al exportar:\n{exc}")
+            return None
 
     @staticmethod
     def _exportar_tabular(id_serie: str, anios: list, anchos: list, ruta: str,
@@ -2781,23 +2791,28 @@ class VistaInteractiva(QGraphicsView):
 
     def mapa_anio_coordenada(self) -> dict[int, tuple[float, float]]:
         """Devuelve un dict {año: (x, y)} para cada límite de anillo válido."""
-        mapa: dict[int, tuple[float, float]] = {}
-        coords = self.coordenadas_anillos
-        if not coords or len(coords) < 2:
-            return mapa
         try:
             pestana = self._pestana
             anio_medula = pestana.spin_medula.value()
             anio_corteza = pestana.spin_corteza.value()
             med_a_cor = pestana.combo_dir.currentIndex() == 0
         except Exception:
-            return mapa
+            return {}
+        return self.anios_de_camino(self.coordenadas_anillos, self.es_salto,
+                                    anio_medula, anio_corteza, med_a_cor)
 
+    @staticmethod
+    def anios_de_camino(coords, es_salto, anio_medula: int, anio_corteza: int,
+                        med_a_cor: bool) -> dict[int, tuple[float, float]]:
+        """El {año: (x, y)} de un radio cualquiera, en curso o guardado."""
+        mapa: dict[int, tuple[float, float]] = {}
+        if not coords or len(coords) < 2:
+            return mapa
         anillos_validos = 0
         for i, coord in enumerate(coords):
-            val = self.es_salto[i] if i > 0 else False
+            val = es_salto[i] if i > 0 else False
             es_amar = _es_amarillo(val)
-            val_sale = self.es_salto[i + 1] if i + 1 < len(self.es_salto) else False
+            val_sale = es_salto[i + 1] if i + 1 < len(es_salto) else False
             if (i > 0
                     and not es_amar
                     and not _es_ewlw(val)
@@ -4283,6 +4298,13 @@ class PestanaImagen(QWidget):
         # Radio al que pertenece `_ultima_ruta_exportada`; None, el que está en
         # progreso
         self._ultimo_radio_exportado: str | None = None
+        # Radios que se enviaron a Co-Datación o a COFECHA sin guardarlos:
+        # {radio: clave}, con None para el que está en progreso. La clave sigue
+        # al radio cuando se termina con otro nombre, para que al enviarlo de
+        # nuevo se actualice la misma serie y no aparezca dos veces.
+        self._claves_envio: dict[str | None, str] = {}
+        # Lo último que se exportó desde aquí en esta sesión: {código: serie}
+        self._exportadas: dict[str, pd.Series] = {}
         # Blue/Red/Green Intensity
         self._bi_datos: list[dict] = []    # resultados por anillo
         self._bi_banda: int = 30           # banda de muestreo en px (estándar CooRecorder)
@@ -4840,12 +4862,26 @@ class PestanaImagen(QWidget):
         self.btn_exportar.clicked.connect(self._ejecutar_exportacion)
         barra.addWidget(self.btn_exportar)
 
+        self.btn_enviar = QPushButton("📤 Enviar ▾")
+        self.btn_enviar.setToolTip(
+            "Pasar la medición a Co-Datación o a COFECHA sin guardarla.\n"
+            "Si después cambias las marcas, envíala de nuevo y se actualiza.\n"
+            "Va el ancho total de cada anillo.")
+        self.btn_enviar.clicked.connect(self._abrir_menu_enviar)
+        self._menu_envio = QMenu(self)
+        barra.addWidget(self.btn_enviar)
+
         self.btn_exportar_anom = QPushButton("🔖 Anom")
         self.btn_exportar_anom.setToolTip(
             "Exportar las anomalías a un archivo separado (CSV/TSV) para "
             "manejarlas en R u otros programas")
         self.btn_exportar_anom.clicked.connect(self._exportar_anomalias)
         barra.addWidget(self.btn_exportar_anom)
+
+        # Del ancho de su texto: con los 80 px mínimos de los demás botones, la
+        # fila no cabía en la ventana más angosta y cortaba los otros nombres.
+        for b in (self.btn_exportar, self.btn_enviar, self.btn_exportar_anom):
+            b.setStyleSheet("QPushButton{min-width: 0px;}")
 
         return barra
 
@@ -5915,6 +5951,7 @@ class PestanaImagen(QWidget):
             self.datos_medidos.pop()
 
         if n == 0:
+            self._claves_envio.pop(None, None)   # lo que siga es otro radio
             if self._pith_estimacion:
                 self._poner_estimacion_pith(None)  # se borró el radio entero
             self.label_estado.setText("Listo para el primer anillo.")
@@ -6924,6 +6961,7 @@ class PestanaImagen(QWidget):
         if not ok or not nombre:
             return
 
+        self._mover_clave_envio(None, nombre)
         self.caminos_guardados[nombre] = {
             "coords": list(self.vista.coordenadas_anillos),
             "es_salto": list(self.vista.es_salto),
@@ -7035,6 +7073,7 @@ class PestanaImagen(QWidget):
         # otros radios guardados que compartieran refs (legacy data).
         self.datos_medidos = copy.deepcopy(datos["datos_medidos"])
         self.vista.cargar_camino_activo(datos["coords"], datos["es_salto"])
+        self._mover_clave_envio(nombre, None)
         self._poner_estimacion_pith(datos.get("pith"))
         if self._ultimo_radio_exportado is None:
             # El último exportado era el que estaba en progreso, que se
@@ -7117,6 +7156,7 @@ class PestanaImagen(QWidget):
         for item in items:
             nombre = item.text()
             self.caminos_guardados.pop(nombre, None)
+            self._claves_envio.pop(nombre, None)
             self.vista._caminos_ocultos.discard(nombre)
             self.lista_caminos.takeItem(self.lista_caminos.row(item))
 
@@ -7387,6 +7427,7 @@ class PestanaImagen(QWidget):
 
         self.vista.limpiar_historial()
         # Lo que sigue era del radio que se reemplaza
+        self._claves_envio.pop(None, None)
         self._poner_estimacion_pith(None)
         self.vista.anomalias = {}
         self._marcas_por_recuperar = False
@@ -7778,6 +7819,7 @@ class PestanaImagen(QWidget):
             try:
                 self._escribir_radio(ruta, tipo, codigo, datos,
                                      coords_export, saltos_export)
+                self._exportadas[codigo] = _env.serie_de_mediciones(datos)
                 QMessageBox.information(
                     self, "Éxito",
                     f"Medición exportada en formato .pos:\n{ruta}\n\n"
@@ -7791,6 +7833,7 @@ class PestanaImagen(QWidget):
         try:
             self._escribir_radio(ruta, tipo, codigo, datos,
                                  coords_export, saltos_export)
+            self._exportadas[codigo] = _env.serie_de_mediciones(datos)
             # Guardar sidecar junto al .rwl
             self._ultima_ruta_exportada = ruta
             self._ultimo_radio_exportado = (
@@ -7803,6 +7846,143 @@ class PestanaImagen(QWidget):
         except Exception as exc:
             logger.error("Error al exportar: %s", exc)
             QMessageBox.critical(self, "Error", f"Fallo al exportar:\n{exc}")
+
+    # -------------------------------------------------------------------------
+    # Enviar a Co-Datación o a COFECHA sin guardar
+    # -------------------------------------------------------------------------
+
+    def _mover_clave_envio(self, de: str | None, a: str | None):
+        """El radio `de` pasa a ser `a` (None: el que está en progreso)."""
+        clave = self._claves_envio.pop(de, None)
+        self._claves_envio.pop(a, None)   # la de un radio que se descarta
+        if clave is not None:
+            self._claves_envio[a] = clave
+
+    def _abrir_menu_enviar(self):
+        self._menu_enviar().exec(self.btn_enviar.mapToGlobal(
+            self.btn_enviar.rect().bottomLeft()))
+
+    def _menu_enviar(self) -> QMenu:
+        """Lo que se puede enviar ahora: el radio en progreso, los elegidos en
+        la lista de radios y, si hay más de uno, todos los de la imagen."""
+        con_anillos = [n for n, g in self.caminos_guardados.items()
+                       if g.get("datos_medidos")]
+        uno: list[list[str | None]] = []
+        if self.datos_medidos:
+            uno.append([None])
+        elegidos = [it.text() for it in self.lista_caminos.selectedItems()]
+        if not elegidos and not uno and len(con_anillos) == 1:
+            elegidos = con_anillos
+        uno.extend([n] for n in elegidos if n in con_anillos)
+        todos = con_anillos + ([None] if self.datos_medidos else [])
+
+        menu = self._menu_envio
+        menu.clear()
+        grupos = []
+        for radios in uno:
+            nombre = radios[0]
+            if nombre is None:
+                nombre = self.input_codigo.text().strip() or "El radio"
+                nombre += " (en progreso)"
+            grupos.append((nombre.replace("&", "&&"), radios))
+        if len(todos) > 1:
+            grupos.append((f"Los {len(todos)} radios de la imagen", todos))
+        for k, (texto, radios) in enumerate(grupos):
+            if k:
+                menu.addSeparator()
+            for icono, lugar in (("📊", "Co-Datación"), ("📋", "COFECHA")):
+                menu.addAction(f"{icono} {texto} a {lugar}").triggered.connect(
+                    lambda _, r=radios, d=lugar: self._enviar_radios(r, d))
+        if not grupos:
+            menu.addAction("Todavía no hay anillos medidos").setEnabled(False)
+        return menu
+
+    def _enviar_radios(self, radios: list[str | None], lugar: str):
+        """Pasa esos radios a la pestaña `lugar`, como están ahora."""
+        envios = []
+        for radio in radios:
+            if radio is None:
+                datos, nombre = self.datos_medidos, self.input_codigo.text().strip()
+                if not nombre:
+                    QMessageBox.warning(
+                        self, "Enviar",
+                        "El radio en progreso no tiene código. Escríbelo en la "
+                        "barra de arriba: es el nombre que va a llevar la serie.")
+                    return
+            else:
+                datos, nombre = self._datos_de_radio(radio)[:2]
+            if radio not in self._claves_envio:
+                self._claves_envio[radio] = uuid.uuid4().hex
+            envios.append(_env.Envio(
+                clave=self._claves_envio[radio], nombre=nombre,
+                imagen=self.ruta_imagen_actual,
+                serie=_env.serie_de_mediciones(datos)))
+        if self._ventana_padre.enviar_medicion(envios, lugar):
+            self.label_estado.setText(
+                (f"«{envios[0].nombre}» enviado" if len(envios) == 1
+                 else f"{len(envios)} radios enviados")
+                + f" a {lugar}, sin guardar en un archivo.")
+
+    def radio_de_envio(self, envio) -> tuple[bool, str | None]:
+        """(está, radio) del que salió `envio`; None es el que está en
+        progreso. Si la imagen se cerró y se volvió a abrir, por el nombre."""
+        clave = envio.clave.split("·")[0]
+        for radio, c in self._claves_envio.items():
+            if c == clave:
+                return True, radio
+        if envio.nombre in self.caminos_guardados:
+            return True, envio.nombre
+        if self.datos_medidos and self.input_codigo.text().strip() == envio.nombre:
+            return True, None
+        return False, None
+
+    def medida_de_envio(self, envio) -> tuple[str, pd.Series] | None:
+        """El código y los anchos que ese radio tiene ahora en la imagen."""
+        esta, radio = self.radio_de_envio(envio)
+        if not esta:
+            return None
+        if radio is None:
+            datos, nombre = self.datos_medidos, self.input_codigo.text().strip()
+        else:
+            datos, nombre = self._datos_de_radio(radio)[:2]
+        return (nombre, _env.serie_de_mediciones(datos)) if datos else None
+
+    def exportada_igual(self, nombre: str, serie) -> bool:
+        """Si desde aquí ya se guardó, en esta sesión, esa misma serie."""
+        previa = self._exportadas.get(nombre)
+        return previa is not None and _env.iguales(previa, serie)
+
+    def mostrar_envio(self, envio, anio: int | None = None):
+        """Muestra el radio del que salió `envio`, centrado en `anio`."""
+        esta, radio = self.radio_de_envio(envio)
+        if not esta:
+            self.label_estado.setText(
+                f"«{envio.nombre}» ya no está entre los radios de esta imagen.")
+            return
+        if radio is None:
+            mapa = self.vista.mapa_anio_coordenada()
+        else:
+            import modulo_entrenamiento as _me
+            g = self.caminos_guardados[radio]
+            anios = [d["anio"] for d in g["datos_medidos"]] or [0]
+            mapa = self.vista.anios_de_camino(
+                g.get("coords", []), g.get("es_salto", []),
+                g.get("anio_medula", min(anios)),
+                g.get("anio_corteza", max(anios)),
+                _me.sentido_de_camino(g, self.combo_dir.currentIndex()) == 0)
+            for i in range(self.lista_caminos.count()):
+                it = self.lista_caminos.item(i)
+                if it.text() == radio:
+                    self.lista_caminos.setCurrentItem(it)
+        texto = f"«{radio or envio.nombre}»"
+        if anio is not None and mapa:
+            cerca = min(mapa, key=lambda a: abs(a - anio))
+            self.vista.centerOn(*mapa[cerca])
+            self._resaltar_anio_en_imagen(mapa[cerca], cerca)
+            texto += f", año {cerca}"
+        if radio is not None:
+            texto += ". Para cambiar sus marcas, ✏️ Editar Radio"
+        self.label_estado.setText(texto + ".")
 
     def _datos_de_radio(self, nombre: str):
         """Anchos, código, coordenadas y marcas de un radio terminado.
@@ -7968,6 +8148,9 @@ class PestanaImagen(QWidget):
             logger.error("Error al exportar todos juntos: %s", exc)
             return QMessageBox.critical(self, "Error", f"Fallo al exportar:\n{exc}")
 
+        for nombre in series:
+            self._exportadas[nombre] = _env.serie_de_mediciones(
+                self.caminos_guardados[nombre]["datos_medidos"])
         texto = (f"{len(series)} radios en un solo archivo:\n{ruta}\n\n"
                  + "\n".join(f"  • {n}" for n in series))
         if extra:
@@ -8038,6 +8221,7 @@ class PestanaImagen(QWidget):
                     continue
                 try:
                     self._escribir_radio(ruta, tipo, codigo, datos, coords, saltos)
+                    self._exportadas[codigo] = _env.serie_de_mediciones(datos)
                     if tipo != "pos":
                         rescate = self._recuperar_marcas(ruta, nombre)
                         if rescate:
