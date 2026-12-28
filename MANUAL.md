@@ -727,6 +727,14 @@ Dos usos:
 Cargas todas las series juntas y `▶ Analizar colección`. El maestro se
 recalcula excluyendo cada serie —leave-one-out—, igual que COFECHA.
 
+Las series se cargan con `📂 Cargar series…` o arrastrando los archivos desde el
+administrador de archivos hasta cualquier parte de la pestaña. También puedes
+arrastrar la carpeta: se toman los archivos de series que tiene directamente
+dentro, no los de sus subcarpetas. Se suman a las que ya estaban, y una serie
+con el mismo nombre se reemplaza por la del archivo. Si ya había un informe, se
+vuelve a calcular solo al agregar o quitar series. Bajo la lista queda cuántas
+eran nuevas, cuántas se actualizaron y cuáles.
+
 Las opciones por defecto (spline 32 años, segmentos de 50 con avance de 25,
 logaritmos, modelo autorregresivo) son las de COFECHA. Cámbialas solo si sabes
 por qué. El largo de segmento queda guardado, y el informe de Co-datación usa

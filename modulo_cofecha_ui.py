@@ -16,10 +16,9 @@ from __future__ import annotations
 import os
 
 import pandas as pd
-import os
 
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings, QEvent
-from PyQt6.QtGui import QFont, QKeySequence, QShortcut
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal, QSettings, QEvent
+from PyQt6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QSpinBox, QCheckBox, QComboBox, QPlainTextEdit,
@@ -30,6 +29,7 @@ from PyQt6.QtWidgets import (
 import modulo_cofecha as _cof
 import modulo_cofecha_salida as _sal
 import modulo_interfaz as _ui
+from constantes import EXTENSIONES_SERIES
 from estilos import SECUNDARIO_QSS, color_secundario
 from modulo_codatacion import (
     leer_tucson_multi, leer_tabular, leer_columna_multi_hojas,
@@ -80,6 +80,61 @@ TAM_FUENTE_MIN = 5
 TAM_FUENTE_MAX = 28
 
 
+def archivos_de_series(rutas) -> tuple[list[str], list[str]]:
+    """(los que se pueden cargar, los que no) entre `rutas`.
+
+    De una carpeta se toman los archivos de series que tiene directamente
+    dentro; lo demás que haya ahí no se informa, porque nadie lo eligió.
+    """
+    sirven, no_sirven = [], []
+    for ruta in rutas:
+        if os.path.isdir(ruta):
+            dentro = [os.path.join(ruta, n) for n in sorted(os.listdir(ruta))
+                      if n.lower().endswith(EXTENSIONES_SERIES) and n[0] not in ".~"]
+            dentro = [r for r in dentro if os.path.isfile(r)]
+            (sirven.extend(dentro) if dentro else no_sirven.append(ruta))
+        elif ruta.lower().endswith(EXTENSIONES_SERIES):
+            sirven.append(ruta)
+        else:
+            no_sirven.append(ruta)
+    return list(dict.fromkeys(sirven)), no_sirven
+
+
+class _ListaSeries(QListWidget):
+    """La lista de series; vacía, dice que se pueden arrastrar archivos."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._soltar = False
+
+    def esperar_archivos(self, si: bool):
+        """Se marca mientras hay archivos arrastrándose sobre la pestaña."""
+        self._soltar = si
+        self.viewport().update()
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if self.count() and not self._soltar:
+            return
+        p = QPainter(self.viewport())
+        r = self.viewport().rect().adjusted(6, 6, -6, -6)
+        if self._soltar:
+            fondo = self.palette().base().color()
+            fondo.setAlpha(225)
+            p.fillRect(self.viewport().rect(), fondo)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor("#FF8C00"), 2, Qt.PenStyle.DashLine))
+            p.drawRoundedRect(r, 6, 6)
+            texto = "Suelta para agregar las series"
+        else:
+            p.setPen(QColor(color_secundario()))
+            texto = ("Arrastra aquí tus mediciones\n(.rwl, .txt, .csv, .xlsx…)\n"
+                     "o la carpeta que las tiene")
+        p.drawText(r.adjusted(8, 8, -8, -8), Qt.AlignmentFlag.AlignCenter
+                   | Qt.TextFlag.TextWordWrap, texto)
+        p.end()
+
+
 class PestanaCofecha(QWidget):
     """Pestaña de análisis de cofechado de una colección completa."""
 
@@ -93,10 +148,12 @@ class PestanaCofecha(QWidget):
         # para no recalcular cuando lo único que cambia es qué partes
         # imprimir: eso es formato, no análisis.
         self._firma_resultado = None
-        # Nombre del archivo cargado: COFECHA lo imprime en la portada como
-        # "File of DATED series", y era lo que DPI no mostraba.
-        self._nombre_archivo = ""
+        self._firma_corrida = None   # la del análisis que está corriendo
+        # Archivos cargados: COFECHA los imprime en la portada como "File of
+        # DATED series", y era lo que DPI no mostraba.
+        self._archivos: list[str] = []
         self._construir_ui()
+        self.setAcceptDrops(True)
 
     # ------------------------------------------------------------------
     # Interfaz
@@ -121,7 +178,9 @@ class PestanaCofecha(QWidget):
         btn_cargar = QPushButton("📂 Cargar series…")
         btn_cargar.setToolTip(
             "Acepta .rwl y .txt en formato Tucson (con varias series en un\n"
-            "mismo archivo), .csv, .tsv, .xlsx y .ods (LibreOffice).")
+            "mismo archivo), .csv, .tsv, .xlsx y .ods (LibreOffice).\n\n"
+            "También puedes arrastrar los archivos, o la carpeta que los\n"
+            "tiene, hasta cualquier parte de esta pestaña.")
         btn_cargar.clicked.connect(self.cargar_series)
         fila_carga.addWidget(btn_cargar)
         btn_quitar = QPushButton("🗑 Quitar")
@@ -129,7 +188,7 @@ class PestanaCofecha(QWidget):
         fila_carga.addWidget(btn_quitar)
         lay_izq.addLayout(fila_carga)
 
-        self.lista = QListWidget()
+        self.lista = _ListaSeries()
         self.lista.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection)
         lay_izq.addWidget(self.lista, 1)
@@ -267,7 +326,8 @@ class PestanaCofecha(QWidget):
         fuente.setStyleHint(QFont.StyleHint.TypeWriter)
         self.texto.setFont(fuente)
         self.texto.setPlaceholderText(
-            "Carga las series y pulsa «Analizar colección».\n\n"
+            "Carga las series, o arrastra los archivos hasta esta pestaña, y "
+            "pulsa «Analizar colección».\n\n"
             "El informe aparecerá acá con el formato de COFECHA.")
         lay_der.addWidget(self.texto, 1)
 
@@ -300,6 +360,11 @@ class PestanaCofecha(QWidget):
         # cuenta: no quedaba guardado ni se veía el porcentaje. Se intercepta
         # para que pase por el mismo camino que los botones.
         self.texto.viewport().installEventFilter(self)
+        # Los archivos que se arrastran son para la pestaña: sin esto, los
+        # campos de texto se quedaban con la ruta escrita.
+        for w in (self.texto, self.texto.viewport(),
+                  *(x.lineEdit() for x in izq.findChildren(QSpinBox))):
+            w.setAcceptDrops(False)
         fila_exp.addStretch()
         self.btn_exportar = QPushButton("💾 Exportar informe (.OUT)")
         self.btn_exportar.clicked.connect(self.exportar)
@@ -399,34 +464,152 @@ class PestanaCofecha(QWidget):
             self._ajustes().setValue(clave, carpeta)
 
     def cargar_series(self):
+        filtro = " ".join(f"*{e}" for e in EXTENSIONES_SERIES)
         rutas, _ = QFileDialog.getOpenFileNames(
             self, "Cargar series de la colección", self._ultima_carpeta(),
-            "Series compatibles (*.rwl *.txt *.csv *.tsv *.xlsx *.xls *.ods);;"
-            "Todos (*.*)",
+            f"Series compatibles ({filtro});;Todos (*.*)",
             options=QFileDialog.Option.DontUseNativeDialog)
-        if not rutas:
-            return
-        self._recordar_carpeta(rutas[0])
-        self._nombre_archivo = ", ".join(os.path.basename(r) for r in rutas[:3])
-        if len(rutas) > 3:
-            self._nombre_archivo += f" (+{len(rutas) - 3})"
+        if rutas:
+            self.agregar_archivos(rutas)
 
-        nuevas, errores = 0, []
-        for ruta in rutas:
-            try:
-                nuevas += self._cargar_archivo(ruta)
-            except Exception as e:
-                errores.append(f"{os.path.basename(ruta)}: {e}")
+    @staticmethod
+    def _rutas_arrastradas(ev) -> list[str]:
+        rutas = [u.toLocalFile() for u in ev.mimeData().urls()]
+        return [r for r in rutas if r]
+
+    def dragEnterEvent(self, ev):
+        # Las carpetas se aceptan sin mirar qué tienen: puede tardar, y este
+        # aviso llega con el mouse todavía en movimiento.
+        if any(os.path.isdir(r) or r.lower().endswith(EXTENSIONES_SERIES)
+               for r in self._rutas_arrastradas(ev)):
+            self.lista.esperar_archivos(True)
+            self._aceptar_copia(ev)
+        else:
+            ev.ignore()
+
+    def dragMoveEvent(self, ev):
+        self._aceptar_copia(ev)
+
+    @staticmethod
+    def _aceptar_copia(ev):
+        """Los archivos solo se leen: que el origen no crea que se movieron."""
+        if ev.possibleActions() & Qt.DropAction.CopyAction:
+            ev.setDropAction(Qt.DropAction.CopyAction)
+            ev.accept()
+        else:
+            ev.acceptProposedAction()
+
+    def dragLeaveEvent(self, ev):
+        self.lista.esperar_archivos(False)
+        super().dragLeaveEvent(ev)
+
+    def dropEvent(self, ev):
+        self.lista.esperar_archivos(False)
+        rutas = self._rutas_arrastradas(ev)
+        self._aceptar_copia(ev)
+        # Después de responder: si no, el administrador de archivos queda
+        # esperando mientras se leen o hay un aviso abierto.
+        QTimer.singleShot(0, lambda: self.agregar_archivos(
+            *archivos_de_series(rutas)))
+
+    def agregar_archivos(self, rutas: list[str], no_sirven: list[str] = ()):
+        """Suma a la colección las series de `rutas`, elegidas con el botón o
+        arrastradas. Las que ya estaban se actualizan con lo que diga el
+        archivo. Si ya había un informe, se vuelve a analizar."""
+        nuevas, cambiadas, iguales = [], [], []
+        problemas = [f"{os.path.basename(r.rstrip('/'))}: "
+                     + ("no tiene archivos de series" if os.path.isdir(r)
+                        else "no es un archivo de series") for r in no_sirven]
+        origen: dict[str, str] = {}
+        if rutas:
+            self._recordar_carpeta(rutas[0])
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for ruta in rutas:
+                archivo = os.path.basename(ruta)
+                try:
+                    leidas = self._leer_archivo(ruta)
+                except OSError as e:
+                    problemas.append(f"{archivo}: no se pudo abrir "
+                                     f"({e.strerror or e})")
+                    continue
+                except Exception:
+                    # El detalle viene del lector, en inglés y sobre columnas
+                    # y separadores: no ayuda a saber qué hacer.
+                    problemas.append(
+                        f"{archivo}: no se reconocen mediciones adentro")
+                    continue
+                if archivo not in self._archivos:
+                    self._archivos.append(archivo)
+                for nombre, s in leidas.items():
+                    previa = self.series.get(nombre)
+                    if previa is not None and previa.equals(s):
+                        if nombre not in origen:
+                            iguales.append(nombre)
+                    elif nombre in origen:
+                        a, b = origen[nombre], ruta
+                        if os.path.basename(a) == archivo:
+                            a, b = (os.path.join(os.path.basename(
+                                os.path.dirname(r)), archivo) for r in (a, b))
+                        else:
+                            a, b = os.path.basename(a), archivo
+                        problemas.append(
+                            f"{nombre}: está en {a} y en {b} con otros "
+                            f"valores; quedó la de {b}")
+                        if nombre in iguales:
+                            iguales.remove(nombre)
+                            cambiadas.append(nombre)
+                    elif previa is not None:
+                        cambiadas.append(nombre)
+                    else:
+                        nuevas.append(nombre)
+                    origen[nombre] = ruta
+                    self.series[nombre] = s
+        finally:
+            QApplication.restoreOverrideCursor()
 
         self._refrescar_lista()
-        if errores:
+        partes = []
+        if nuevas:
+            partes.append(f"{len(nuevas)} " + ("nueva" if len(nuevas) == 1
+                                               else "nuevas"))
+        if cambiadas:
+            partes.append(
+                f"{len(cambiadas)} " + ("actualizada" if len(cambiadas) == 1
+                                        else "actualizadas")
+                + " (" + ", ".join(cambiadas[:4])
+                + ("…" if len(cambiadas) > 4 else "") + ")")
+        if iguales:
+            partes.append(f"{len(iguales)} ya " + ("estaba" if len(iguales) == 1
+                                                   else "estaban"))
+        if partes:
+            self.lbl_resumen.setText(
+                self.lbl_resumen.text() + "\nRecién: " + " · ".join(partes))
+        if problemas:
+            resto = len(problemas) - 8
             QMessageBox.warning(
                 self, "Archivos con problemas",
-                f"Se cargaron {nuevas} series.\n\nNo se pudieron leer:\n"
-                + "\n".join(errores[:8]))
+                f"Series nuevas: {len(nuevas)}. "
+                f"Actualizadas: {len(cambiadas)}.\n\nRevisa:\n"
+                + "\n".join(problemas[:8])
+                + (f"\n… y {resto} más" if resto > 0 else ""))
+        self._parametros_cambiaron()
 
-    def _cargar_archivo(self, ruta: str) -> int:
-        """Carga un archivo (puede traer varias series) y devuelve cuántas."""
+    @property
+    def _nombre_archivo(self) -> str:
+        """Los archivos cargados, como van en la portada del informe."""
+        n = len(self._archivos)
+        return ", ".join(self._archivos[:3]) + (f" (+{n - 3})" if n > 3 else "")
+
+    def _leer_archivo(self, ruta: str) -> dict[str, pd.Series]:
+        """Las series de un archivo, que puede traer varias."""
+        series = {n: s for n, s in self._leer_series(ruta).items() if len(s)}
+        if not series:
+            raise ValueError("no tiene mediciones")
+        return series
+
+    @staticmethod
+    def _leer_series(ruta: str) -> dict[str, pd.Series]:
         ext = os.path.splitext(ruta)[1].lower()
         base = os.path.splitext(os.path.basename(ruta))[0]
 
@@ -435,10 +618,9 @@ class PestanaCofecha(QWidget):
             try:
                 multi = leer_tucson_multi(ruta)
                 if multi:
-                    for nombre, df in multi.items():
-                        self.series[nombre] = pd.to_numeric(
-                            df["Ancho_mm"], errors="coerce").dropna()
-                    return len(multi)
+                    return {nombre: pd.to_numeric(
+                                df["Ancho_mm"], errors="coerce").dropna()
+                            for nombre, df in multi.items()}
             except Exception:
                 pass
 
@@ -446,7 +628,7 @@ class PestanaCofecha(QWidget):
         if _es_planilla(ext) or ext in (".csv", ".tsv"):
             try:
                 hojas = leer_columna_multi_hojas(ruta)
-                n = 0
+                series = {}
                 for hoja, df in hojas.items():
                     for col in df.columns:
                         s = pd.to_numeric(df[col], errors="coerce").dropna()
@@ -455,18 +637,16 @@ class PestanaCofecha(QWidget):
                         nombre = str(col) if len(df.columns) > 1 else base
                         if hoja and len(hojas) > 1:
                             nombre = f"{hoja}_{nombre}"
-                        self.series[nombre] = s
-                        n += 1
-                if n:
-                    return n
+                        series[nombre] = s
+                if series:
+                    return series
             except Exception:
                 pass
 
         # Una sola serie
         df, nombre = leer_tabular(ruta)
-        self.series[nombre or base] = pd.to_numeric(
-            df["Ancho_mm"], errors="coerce").dropna()
-        return 1
+        return {nombre or base: pd.to_numeric(
+            df["Ancho_mm"], errors="coerce").dropna()}
 
     def _refrescar_lista(self):
         self.lista.clear()
@@ -485,11 +665,13 @@ class PestanaCofecha(QWidget):
                 f"{len(self.series)} series · {p}–{u} · {total} anillos")
         else:
             self.lbl_resumen.setText("Sin series cargadas.")
+            self._archivos = []
 
     def quitar_seleccionadas(self):
         for it in self.lista.selectedItems():
             self.series.pop(it.data(Qt.ItemDataRole.UserRole), None)
         self._refrescar_lista()
+        self._parametros_cambiaron()
 
     # ------------------------------------------------------------------
     # Análisis
@@ -508,9 +690,13 @@ class PestanaCofecha(QWidget):
     def _firma(self) -> tuple:
         """Identifica la corrida: series cargadas + opciones de cálculo.
 
+        De cada serie van también los valores: con solo los nombres, volver a
+        cargar una serie corregida dejaba el informe con las cifras viejas.
         Deliberadamente NO incluye las partes a imprimir.
         """
-        return (tuple(sorted(self.series)),
+        return (tuple((n, hash(s.index.to_numpy().tobytes()
+                               + s.to_numpy().tobytes()))
+                      for n, s in sorted(self.series.items())),
                 tuple(sorted(self._opciones_actuales().items())))
 
     def analizar(self):
@@ -535,6 +721,7 @@ class PestanaCofecha(QWidget):
         self.barra.setValue(0)
         self.texto.setPlainText("Analizando…")
 
+        self._firma_corrida = self._firma()
         self._hilo = _HiloAnalisis(dict(self.series), self._opciones_actuales(),
                                    self)
         self._hilo.avance.connect(self._on_avance)
@@ -543,12 +730,12 @@ class PestanaCofecha(QWidget):
         self._hilo.start()
 
     def _parametros_cambiaron(self, *_):
-        """Reacciona a un cambio de opción: vuelve a analizar si ya había
-        un resultado; si no, solo deja el botón listo."""
-        if self._resultado is None:
+        """Reacciona a un cambio de opción o de las series: vuelve a
+        analizar si ya había un resultado; si no, solo deja el botón listo."""
+        if self._resultado is None or len(self.series) < 3:
             return
         if self._hilo is not None and self._hilo.isRunning():
-            return
+            return   # al terminar se vuelve a mirar
         if self._firma() == self._firma_resultado:
             return
         self._firma_resultado = None
@@ -572,7 +759,7 @@ class PestanaCofecha(QWidget):
         self._resultado = None
         self._informe = ""
         self._firma_resultado = None
-        self._nombre_archivo = ""
+        self._archivos = []
         self.texto.setPlainText("")
         self.btn_exportar.setEnabled(False)
         self.btn_copiar.setEnabled(False)
@@ -591,9 +778,12 @@ class PestanaCofecha(QWidget):
 
     def _on_terminado(self, resultado):
         self._resultado = resultado
-        self._firma_resultado = self._firma()
+        # La de cuando empezó: si mientras tanto se agregaron series o cambió
+        # una opción, este resultado no las tiene.
+        self._firma_resultado = self._firma_corrida
         self._fin_de_corrida()
         self._reformatear()
+        self._parametros_cambiaron()
 
     def _on_fallado(self, mensaje: str):
         self._fin_de_corrida()

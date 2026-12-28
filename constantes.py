@@ -228,3 +228,6 @@ def configurar_aplicacion(app) -> None:
     # línea el ícono sale en la ventana pero no en el dock.
     app.setDesktopFileName("moicedrus-dpi")
     instalar_traduccion_espanol(app)
+
+# Archivos de series que se pueden cargar o arrastrar a la pestaña COFECHA.
+EXTENSIONES_SERIES = (".rwl", ".txt", ".csv", ".tsv", ".xlsx", ".xls", ".ods")

@@ -511,6 +511,28 @@ Los botones ⚙ y ＋ de la especie tienen el tamaño de su símbolo. Ocupaban l
 mismo que uno con texto, y sin ese espacio de más la ventana se puede angostar
 algo más que antes en el modo normal.
 
+## 0.18 Arrastrar las mediciones a COFECHA **[nuevo]**
+
+Las series se pueden agregar arrastrando los archivos, o la carpeta que los
+tiene, hasta cualquier parte de la pestaña COFECHA. Se suman a las que ya
+estaban. Mientras se arrastran, la lista muestra dónde van a quedar, y al
+soltarlos dice cuántas series eran nuevas y cuáles se actualizaron. Si un archivo
+no sirve, o si dos archivos traen la misma serie con valores distintos, avisa.
+
+Cuando ya hay un informe, agregar o quitar series lo vuelve a calcular. Antes
+había que pulsar «Analizar colección» de nuevo.
+
+## 0.19 COFECHA dejaba el informe con cifras viejas **[error]**
+
+- Al volver a cargar una serie corregida, con el mismo nombre, «Analizar
+  colección» no recalculaba: el informe seguía con las correlaciones de antes de
+  la corrección. DPI solo miraba si habían cambiado los nombres de las series.
+  Ahora mira también sus valores.
+- Lo mismo pasaba con una serie cargada mientras corría un análisis: quedaba en
+  la lista, pero fuera del informe, aunque se volviera a analizar.
+- Al cargar en varias tandas, la portada del informe nombraba solo los archivos
+  de la última. Ahora los nombra todos.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
