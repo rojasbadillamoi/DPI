@@ -757,6 +757,18 @@ bajo el umbral. Ojo con la trampa de siempre —COFECHA marca segmentos también
 en series bien fechadas—, y por eso el paso siguiente es el localizador de
 quiebres y no corregir a ciegas.
 
+**Seguir una serie por el informe.** Elígela en la lista de la izquierda y sus
+líneas se marcan con un color tenue en todas las partes donde sale. Con `Ctrl`
+puedes elegir varias, hasta ocho, cada una con su color. Con `▶` y `◀` (o `F3` y
+`Mayús+F3`) vas de un lugar al otro: de sus segmentos en la Parte 5 a su bloque
+de la Parte 6, por ejemplo. Las partes 3 y 4 son de la maestra y no llevan
+marcas.
+
+Para encontrarla está el buscador de arriba (`Ctrl+F`). Escribe el código, entero
+o una parte, o un número. Un número puede ser el Nº de la serie en el informe o el
+que lleva en su código: con `4` salen la serie Nº 4 y también `COS04A`. `Enter`
+va a la primera de la lista, y otra vez `Enter` a la que sigue.
+
 `💾 Exportar informe (.OUT)` entrega el archivo de siete partes, el mismo que
 ya sabes leer. Para agrandar o achicar la letra del informe: `A+` y `A−` bajo
 el texto, `Ctrl` y la rueda del ratón, o `Ctrl++`, `Ctrl+−` y `Ctrl+0`. El

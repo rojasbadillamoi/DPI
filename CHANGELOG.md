@@ -561,6 +561,21 @@ cuando hace falta.
 - En el tema claro, los textos «Médula» y «Corteza» de la barra de arriba salían
   blancos y no se leían.
 
+## 0.22 Buscar una serie en COFECHA y seguirla por el informe **[nuevo]**
+
+- **Color.** Al elegir una serie en la lista de la izquierda, sus líneas se
+  marcan con un color tenue en todas las partes del informe donde sale: anillos
+  ausentes, diagrama de extensión, segmentos, su bloque de problemas potenciales
+  y estadísticos. Con `Ctrl` se eligen varias, hasta ocho, cada una con su color.
+  Si estás leyendo una parte, el informe se queda en ella y muestra ahí la serie.
+- **Buscador**, arriba del informe (`Ctrl+F`). Recibe el código, entero o una
+  parte, o un número: el Nº de la serie en el informe o el que lleva en su
+  código. Mientras escribes muestra las que calzan.
+- **◀ y ▶** (`Mayús+F3` y `F3`) van al lugar anterior y al siguiente donde sale la
+  serie, y al lado dice en qué parte estás.
+
+El color es solo para la pantalla: el `.OUT` y lo que se copia no cambian.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

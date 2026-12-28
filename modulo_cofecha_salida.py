@@ -12,11 +12,50 @@ Las cifras se calculan en `modulo_cofecha`; acá solo se les da formato.
 from __future__ import annotations
 
 import datetime as _dt
+from itertools import groupby
+from typing import NamedTuple
 
 import numpy as np
 
 ANCHO = 132  # ancho de línea del formato clásico (medido en CLLCOF.OUT
              # y QLHcof.out: ninguna línea de ninguna parte pasa de 132)
+
+
+class Aparicion(NamedTuple):
+    """Un lugar del informe donde sale una serie (líneas desde 0)."""
+    parte: int
+    desde: int
+    hasta: int
+
+
+class Informe(NamedTuple):
+    texto: str
+    series: dict[str, list[Aparicion]]   # en orden de aparición
+    numeros: dict[str, int]              # el Nº con que se imprime cada una
+    partes: list[tuple[int, int]]        # (parte, línea donde empieza)
+
+
+class _LineaDe(str):
+    """Una línea del informe que habla de una serie en particular.
+
+    Se anota al armarla y no buscando el código en el texto: «COS4» también
+    está dentro de «COS40A», y el bloque de la Parte 6 lo dice solo arriba.
+    """
+    serie = ""
+
+
+def _de(serie: str, linea: str) -> _LineaDe:
+    ln = _LineaDe(linea)
+    ln.serie = serie
+    return ln
+
+
+def _anotar_bloque(L: list[str], desde: int, serie: str) -> None:
+    """Anota las líneas de L desde `desde`, sin las vacías del final."""
+    hasta = len(L)
+    while hasta > desde and not L[hasta - 1].strip():
+        hasta -= 1
+    L[desde:hasta] = [_de(serie, ln) for ln in L[desde:hasta]]
 
 
 def _f3(x, dec=3):
@@ -147,8 +186,8 @@ def _parte1(res: dict, titulo: str, fecha: str) -> list[str]:
             cab = f" {x['nombre']:<10}{len(aus):4d} anillos ausentes:  "
             sangria = " " * len(cab)
             for k, trozo in enumerate([aus[t:t + 12] for t in range(0, len(aus), 12)]):
-                L.append((cab if k == 0 else sangria)
-                         + "".join(f"{a:6d}" for a in trozo))
+                L.append(_de(x["nombre"], (cab if k == 0 else sangria)
+                             + "".join(f"{a:6d}" for a in trozo)))
         tot = res.get("total_ausentes", sum(len(x["ausentes"]) for x in con_aus))
         pct = 100.0 * tot / res["total_anillos"] if res["total_anillos"] else 0.0
         L.append("")
@@ -234,9 +273,9 @@ def _parte2(res: dict, fecha: str) -> list[str]:
         fila[min(b, len(fila) - 1)] = ">"
         # El bloque derecho arranca en la columna 105, pegado al gráfico.
         # Antes había un hueco de varias columnas que no está en el original.
-        L.append("".join(fila).ljust(col_der)
-                 + f"{x['nombre']:<8} {i:3d} {x['primer_anio']:4d} "
-                   f"{x['ultimo_anio']:4d} {x['n_anios']:4d}")
+        L.append(_de(x["nombre"], "".join(fila).ljust(col_der)
+                     + f"{x['nombre']:<8} {i:3d} {x['primer_anio']:4d} "
+                       f"{x['ultimo_anio']:4d} {x['n_anios']:4d}"))
     # Pie: se repiten las marcas y las etiquetas, como en el original
     L.append(marcas_txt)
     L.append(cab)
@@ -461,8 +500,9 @@ def _parte5(res: dict, fecha: str) -> list[str]:
                     celdas.append(f"{_f3(y['r'], 2)}{y.get('bandera') or ' '}")
             if not hay:
                 continue
-            L.append(f" {i:3d} {x['nombre']:<8} {x['primer_anio']:4d} "
-                     f"{x['ultimo_anio']:4d}  " + "".join(celdas).rstrip())
+            L.append(_de(x["nombre"],
+                         f" {i:3d} {x['nombre']:<8} {x['primer_anio']:4d} "
+                         f"{x['ultimo_anio']:4d}  " + "".join(celdas).rstrip()))
         # Correlación media de cada columna
         medias = []
         for g in bloque:
@@ -522,10 +562,12 @@ def _parte6(res: dict, fecha: str) -> list[str]:
         cabecera = (f" {s_['nombre']:<9}{s_['primer_anio']:5d} a "
                     f"{s_['ultimo_anio']:5d}  {s_['n_anios']:5d} años")
         cola = f"Serie {i:5d}"
+        inicio = len(L)
         L.append(cabecera.ljust(max(1, ANCHO - 2 - len(cola))) + cola)
         L.append("")
         if not tiene_algo:
             L.append("     Sin problemas detectados.")
+            _anotar_bloque(L, inicio, s_["nombre"])
             L.append(" " + "=" * (ANCHO - 2))
             L.append("")
             continue
@@ -603,6 +645,7 @@ def _parte6(res: dict, fecha: str) -> list[str]:
             L += _envolver([f"{a:6d} {z:+5.1f} DE;  " for a, z in at],
                            7, "     ")
             L.append("")
+        _anotar_bloque(L, inicio, s_["nombre"])
         L.append(" " + "=" * (ANCHO - 2))
         L.append("")
 
@@ -651,7 +694,8 @@ def _parte7(res: dict, fecha: str) -> list[str]:
     L.append(" --- -------- ---------  -----  -----  -----   ------ -----"
              "  -----  -----  -----  -----  -----  -----  -----  --")
     for i, x in enumerate(res["series"], start=1):
-        L.append(
+        L.append(_de(
+            x["nombre"],
             f"{i:4d} {x['nombre']:<8} {x['primer_anio']:4d} {x['ultimo_anio']:4d}"
             f"{x['n_anios']:7d}{x['n_segmentos']:7d}{x['n_banderas']:7d}"
             f"{_n3(x['r_maestro']):>8}"
@@ -659,7 +703,7 @@ def _parte7(res: dict, fecha: str) -> list[str]:
             f"{_n3(x['sd_cruda']):>7}{_n3(x['autocorr_cruda']):>7}"
             f"{_n3(x['sensibilidad']):>7}"
             f"{_n2(x['max_filt']):>7}{_n3(x['sd_filt']):>7}"
-            f"{_n3(x['autocorr_filt']):>7}{x['orden_ar']:4d}")
+            f"{_n3(x['autocorr_filt']):>7}{x['orden_ar']:4d}"))
     L.append(" --- -------- ---------  -----  -----  -----   ------ -----"
              "  -----  -----  -----  -----  -----  -----  -----  --")
     ser = res["series"]
@@ -685,19 +729,39 @@ def _parte7(res: dict, fecha: str) -> list[str]:
 
 def generar_informe(res: dict, titulo: str = "Colección sin nombre",
                      partes: str = "1234567") -> str:
-    """Arma el informe completo de texto a partir del análisis."""
+    """El informe completo, solo el texto."""
+    return armar_informe(res, titulo, partes).texto
+
+
+def armar_informe(res: dict, titulo: str = "Colección sin nombre",
+                  partes: str = "1234567") -> Informe:
+    """Arma el informe completo a partir del análisis, y dice en qué líneas
+    sale cada serie."""
     fecha = _dt.datetime.now().strftime("%H:%M  %a %d %b %Y")
     generadores = {
         "1": _parte1, "2": _parte2, "3": _parte3, "4": _parte4,
         "5": _parte5, "6": _parte6, "7": _parte7,
     }
     res.setdefault("opciones", {})["partes"] = partes
-    lineas = []
+    lineas, inicios = [], []
     for p in partes:
         gen = generadores.get(p)
         if gen is None:
             continue
+        inicios.append((int(p), len(lineas)))
         lineas += (gen(res, titulo, fecha) if p == "1"
                    else gen(res, fecha))
         lineas.append("")
-    return "\n".join(lineas)
+
+    series: dict[str, list[Aparicion]] = {}
+    finales = [n for _, n in inicios[1:]] + [len(lineas)]
+    for (parte, desde), hasta in zip(inicios, finales):
+        for serie, grupo in groupby(
+                range(desde, hasta), lambda n: getattr(lineas[n], "serie", "")):
+            if serie:
+                g = list(grupo)
+                series.setdefault(serie, []).append(
+                    Aparicion(parte, g[0], g[-1]))
+    return Informe("\n".join(lineas), series,
+                   {x["nombre"]: i for i, x in enumerate(res["series"], 1)},
+                   inicios)

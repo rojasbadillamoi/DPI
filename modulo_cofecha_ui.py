@@ -14,16 +14,22 @@ lo que da correlaciones comparables con las suyas.
 from __future__ import annotations
 
 import os
+import re
+from html import escape
 
 import pandas as pd
 
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal, QSettings, QEvent
-from PyQt6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
+from PyQt6.QtGui import (
+    QColor, QFont, QKeySequence, QPainter, QPen, QShortcut, QStandardItem,
+    QStandardItemModel, QTextCursor, QTextFormat,
+)
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QSpinBox, QCheckBox, QComboBox, QPlainTextEdit,
     QFileDialog, QMessageBox, QGroupBox, QFormLayout, QSplitter,
-    QApplication, QAbstractItemView, QProgressBar,
+    QApplication, QAbstractItemView, QProgressBar, QCompleter, QLineEdit,
+    QSizePolicy, QTextEdit,
 )
 
 import modulo_cofecha as _cof
@@ -78,6 +84,42 @@ class _HiloAnalisis(QThread):
 TAM_FUENTE_INFORME = 9
 TAM_FUENTE_MIN = 5
 TAM_FUENTE_MAX = 28
+
+# Color con que se marca cada serie elegida en el informe, y cuánto se nota
+# (de 255). Con más series a la vez los colores ya no se distinguen.
+COLORES_MARCA = ("#5bc0de", "#f0ad4e", "#9b59b6", "#5cb85c",
+                 "#e667a9", "#1abc9c", "#d9534f", "#8d9db6")
+OPACIDAD_MARCA = 62
+
+
+def buscar_series(texto: str, nombres, numeros: dict[str, int]) -> list[str]:
+    """Las series que calzan con `texto`, la más probable primero.
+
+    `texto` puede ser el código, entero o una parte, o un número: el Nº que la
+    serie lleva en el informe (`numeros`) o el que va dentro del código, con o
+    sin ceros (4 encuentra COS04A).
+    """
+    t = texto.strip().casefold()
+    if not t:
+        return []
+    n = int(t) if t.isdecimal() else None
+    halladas = []
+    for k, nombre in enumerate(nombres):
+        cod = nombre.casefold()
+        if cod == t:
+            puesto = 0
+        elif n is not None and t[0] != "0" and numeros.get(nombre) == n:
+            puesto = 1
+        elif n is not None and n in map(int, re.findall(r"[0-9]+", cod)):
+            puesto = 2
+        elif cod.startswith(t):
+            puesto = 3
+        elif t in cod:
+            puesto = 4
+        else:
+            continue
+        halladas.append((puesto, numeros.get(nombre, 0), k, nombre))
+    return [h[-1] for h in sorted(halladas)]
 
 
 def archivos_de_series(rutas) -> tuple[list[str], list[str]]:
@@ -143,6 +185,9 @@ class PestanaCofecha(QWidget):
         self.series: dict[str, pd.Series] = {}
         self._resultado = None
         self._informe = ""
+        self._mapa = None     # dónde sale cada serie, si hay informe a la vista
+        self._ancla = None    # la última aparición a la que se fue
+        self._busqueda = ("", 0)   # lo último buscado con Enter, y cuál se dio
         self._hilo = None
         # Firma de las opciones con las que se calculó `_resultado`. Sirve
         # para no recalcular cuando lo único que cambia es qué partes
@@ -191,6 +236,10 @@ class PestanaCofecha(QWidget):
         self.lista = _ListaSeries()
         self.lista.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.lista.setToolTip(
+            "Elige una serie y se marca con color en todas las partes del\n"
+            "informe. Con Ctrl puedes elegir varias, cada una con su color.")
+        self.lista.itemSelectionChanged.connect(self._marcar_series)
         lay_izq.addWidget(self.lista, 1)
 
         self.lbl_resumen = QLabel("Sin series cargadas.")
@@ -316,6 +365,7 @@ class PestanaCofecha(QWidget):
         lay_der = QVBoxLayout(der)
         _ui.textos_enteros(der)
         lay_der.setContentsMargins(0, 0, 0, 0)
+        lay_der.addLayout(self._construir_buscador())
 
         self.texto = QPlainTextEdit()
         self.texto.setReadOnly(True)
@@ -360,9 +410,10 @@ class PestanaCofecha(QWidget):
         # cuenta: no quedaba guardado ni se veía el porcentaje. Se intercepta
         # para que pase por el mismo camino que los botones.
         self.texto.viewport().installEventFilter(self)
+        self.buscador.installEventFilter(self)   # Esc
         # Los archivos que se arrastran son para la pestaña: sin esto, los
         # campos de texto se quedaban con la ruta escrita.
-        for w in (self.texto, self.texto.viewport(),
+        for w in (self.texto, self.texto.viewport(), self.buscador,
                   *(x.lineEdit() for x in izq.findChildren(QSpinBox))):
             w.setAcceptDrops(False)
         fila_exp.addStretch()
@@ -403,6 +454,249 @@ class PestanaCofecha(QWidget):
             "(leave-one-out), como en COFECHA.</span>")
 
     # ------------------------------------------------------------------
+    # Buscar una serie y seguirla por el informe
+    # ------------------------------------------------------------------
+    def _construir_buscador(self) -> QHBoxLayout:
+        fila = QHBoxLayout()
+        self.buscador = QLineEdit()
+        self.buscador.setPlaceholderText("🔎 Buscar serie: número o código")
+        self.buscador.setToolTip(
+            "Escribe el código, entero o una parte, o un número: el Nº de la\n"
+            "serie en el informe o el que lleva en su código.\n\n"
+            "Enter va a la primera de la lista; otra vez Enter, a la que sigue.\n"
+            "Ctrl+F para llegar aquí, Esc para borrar.")
+        self.buscador.setClearButtonEnabled(True)
+        self.buscador.setMinimumWidth(170)
+        self.buscador.setMaximumWidth(320)
+        # La lista que se abre la ordena `buscar_series`; QCompleter solo la
+        # muestra, y al elegir escribe el código (el dato), no el rótulo.
+        self._opciones_busqueda = QStandardItemModel(self)
+        comp = QCompleter(self._opciones_busqueda, self)
+        comp.setCompletionMode(
+            QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        comp.setCompletionRole(Qt.ItemDataRole.UserRole)
+        comp.setMaxVisibleItems(12)
+        comp.activated[str].connect(self._elegir_serie)
+        self.buscador.setCompleter(comp)
+        self.buscador.textEdited.connect(self._al_escribir_busqueda)
+        self.buscador.returnPressed.connect(self._buscar)
+        fila.addWidget(self.buscador, 2)
+
+        self.btn_anterior = QPushButton("◀")
+        self.btn_anterior.setToolTip(
+            "Ir al lugar anterior del informe donde sale (Mayús+F3)")
+        self.btn_anterior.clicked.connect(lambda: self._ir_al_lado(-1))
+        self.btn_siguiente = QPushButton("▶")
+        self.btn_siguiente.setToolTip(
+            "Ir al lugar siguiente del informe donde sale (F3)")
+        self.btn_siguiente.clicked.connect(lambda: self._ir_al_lado(+1))
+        for b in (self.btn_anterior, self.btn_siguiente):
+            b.setStyleSheet("min-width:28px; padding:6px 2px;")
+            b.setFixedWidth(34)
+            b.setEnabled(False)
+            fila.addWidget(b)
+
+        self.lbl_serie = QLabel()
+        # Que un texto largo no ensanche la ventana
+        self.lbl_serie.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                     QSizePolicy.Policy.Preferred)
+        fila.addWidget(self.lbl_serie, 3)
+
+        for tecla, accion in (("Ctrl+F", self._enfocar_buscador),
+                              ("F3", lambda: self._ir_al_lado(+1)),
+                              ("Shift+F3", lambda: self._ir_al_lado(-1))):
+            QShortcut(QKeySequence(tecla), self).activated.connect(accion)
+        return fila
+
+    def _enfocar_buscador(self):
+        self.buscador.setFocus()
+        self.buscador.selectAll()
+
+    def _candidatas(self, texto: str) -> list[str]:
+        return buscar_series(texto, self.series,
+                             self._mapa.numeros if self._mapa else {})
+
+    def _al_escribir_busqueda(self, texto: str):
+        halladas = self._candidatas(texto)
+        self._opciones_busqueda.clear()
+        if len(halladas) == 1:
+            self._elegir_serie(halladas[0])
+            return
+        numeros = self._mapa.numeros if self._mapa else {}
+        for nombre in halladas[:50]:
+            n = numeros.get(nombre)
+            it = QStandardItem(f"{nombre}   ·   Nº {n}" if n else nombre)
+            it.setData(nombre, Qt.ItemDataRole.UserRole)
+            self._opciones_busqueda.appendRow(it)
+        if texto.strip() and not halladas:
+            self._decir_que_no_hay(texto)
+        else:
+            self._describir_marcadas()
+
+    def _buscar(self):
+        """Enter en el buscador: la primera que calza y, al repetirlo, la
+        siguiente. Si es una sola, su próximo lugar en el informe."""
+        texto = self.buscador.text().strip()
+        halladas = self._candidatas(texto)
+        if not halladas:
+            if texto:
+                self._decir_que_no_hay(texto)
+            return
+        if halladas[0].casefold() == texto.casefold():
+            halladas = halladas[:1]     # código completo: no hay duda
+        repetida = self._busqueda[0] == texto
+        cual = (self._busqueda[1] + 1) % len(halladas) if repetida else 0
+        self._busqueda = (texto, cual)
+        if (repetida and len(halladas) == 1
+                and self._elegidas() == halladas):
+            self._ir_al_lado(+1)
+        else:
+            self._elegir_serie(halladas[cual])
+
+    def _decir_que_no_hay(self, texto: str):
+        self.lbl_serie.setText(
+            f"<span style='color:{color_secundario()};'>Ninguna serie con "
+            f"«{escape(texto.strip())}»</span>")
+        self.lbl_serie.setToolTip("")
+
+    def _elegir_serie(self, nombre: str):
+        """La elige en la lista de la izquierda y va a ella en el informe."""
+        for k in range(self.lista.count()):
+            it = self.lista.item(k)
+            if it.data(Qt.ItemDataRole.UserRole) == nombre:
+                self.lista.blockSignals(True)
+                self.lista.clearSelection()
+                self.lista.setCurrentItem(it)
+                it.setSelected(True)
+                self.lista.blockSignals(False)
+                self.lista.scrollToItem(it)
+                self._marcar_series()
+                return
+
+    def _elegidas(self) -> list[str]:
+        items = sorted(self.lista.selectedItems(), key=self.lista.row)
+        return [it.data(Qt.ItemDataRole.UserRole) for it in items]
+
+    def _apariciones(self) -> list:
+        """Dónde salen en el informe las series elegidas, de arriba a abajo."""
+        elegidas = self._elegidas()
+        if self._mapa is None or len(elegidas) > len(COLORES_MARCA):
+            return []
+        return sorted((a for n in elegidas for a in self._mapa.series.get(n, ())),
+                      key=lambda a: a.desde)
+
+    def _marcar_series(self, mover: bool = True):
+        """Pinta en el informe las líneas de las series elegidas en la lista."""
+        marcas = []
+        lugares = self._apariciones()
+        if lugares:
+            doc = self.texto.document()
+            for nombre, tono in zip(self._elegidas(), COLORES_MARCA):
+                color = QColor(tono)
+                color.setAlpha(OPACIDAD_MARCA)
+                for a in self._mapa.series.get(nombre, ()):
+                    for n in range(a.desde, a.hasta + 1):
+                        m = QTextEdit.ExtraSelection()
+                        m.cursor = QTextCursor(doc.findBlockByNumber(n))
+                        m.format.setBackground(color)
+                        m.format.setProperty(
+                            QTextFormat.Property.FullWidthSelection, True)
+                        marcas.append(m)
+        self.texto.setExtraSelections(marcas)
+        if self._ancla not in lugares:
+            self._ancla = None
+        if mover and lugares:
+            self._acercar(lugares)
+        for b in (self.btn_anterior, self.btn_siguiente):
+            b.setEnabled(bool(lugares))
+        self._describir_marcadas()
+
+    def _a_la_vista(self) -> tuple[int, int]:
+        """(primera línea del informe que se ve, cuántas se ven)."""
+        alto = (self.texto.viewport().height()
+                // max(1, self.texto.fontMetrics().lineSpacing()))
+        return self.texto.verticalScrollBar().value(), max(1, alto)
+
+    def _acercar(self, lugares: list):
+        """Muestra la serie recién elegida sin sacar a quien lee de la parte
+        en que está: si ahí no sale, va al lugar siguiente."""
+        arriba, alto = self._a_la_vista()
+        a_la_vista = [a for a in lugares
+                      if arriba <= a.desde < arriba + 0.8 * alto]
+        if a_la_vista:
+            self._ancla = a_la_vista[0]
+            return
+        aqui = arriba + alto // 4
+        parte = max((p for p in self._mapa.partes if p[1] <= aqui),
+                    key=lambda p: p[1], default=(0, 0))[0]
+        misma = [a for a in lugares if a.parte == parte]
+        if misma:
+            self._ir_a(min(misma, key=lambda a: abs(a.desde - aqui)))
+        else:
+            self._ir_a(next((a for a in lugares if a.desde >= aqui),
+                            lugares[0]))
+
+    def _ir_a(self, lugar):
+        _, alto = self._a_la_vista()
+        self._ancla = lugar
+        # Solo en vertical: si el informe está corrido hacia el lado, se queda
+        self.texto.verticalScrollBar().setValue(lugar.desde - alto // 4)
+
+    def _ir_al_lado(self, paso: int):
+        """Va al lugar siguiente (+1) o anterior (−1) de las elegidas."""
+        lugares = self._apariciones()
+        if not lugares:
+            return
+        arriba, alto = self._a_la_vista()
+        if (self._ancla in lugares
+                and arriba <= self._ancla.desde < arriba + alto):
+            k = lugares.index(self._ancla) + paso
+        else:   # se movió a mano: desde lo que está mirando
+            aqui = arriba + alto // 4
+            antes = sum(a.desde < aqui for a in lugares)
+            k = antes if paso > 0 else antes - 1
+        self._ir_a(lugares[k % len(lugares)])
+        self._describir_marcadas()
+
+    def _describir_marcadas(self):
+        """Escribe al lado del buscador qué serie se sigue y dónde está."""
+        elegidas = self._elegidas()
+        if not elegidas:
+            texto = ""
+        elif len(elegidas) > len(COLORES_MARCA):
+            texto = (f"Elige hasta {len(COLORES_MARCA)} series para verlas "
+                     "marcadas en el informe")
+        else:
+            nombres = []
+            for nombre, tono in zip(elegidas, COLORES_MARCA):
+                c = QColor(tono)
+                nombres.append(
+                    f"<b style='background-color:rgba({c.red()},{c.green()},"
+                    f"{c.blue()},{OPACIDAD_MARCA / 255:.2f});'>"
+                    f"&nbsp;{escape(nombre)}&nbsp;</b>")
+            texto = " ".join(nombres)
+            if self._mapa is not None:
+                lugares = self._apariciones()
+                if len(elegidas) == 1 and elegidas[0] in self._mapa.numeros:
+                    texto += f" Nº {self._mapa.numeros[elegidas[0]]}"
+                if not lugares:
+                    texto += " · no sale en este informe"
+                elif self._ancla in lugares:
+                    texto += (f" · Parte {self._ancla.parte} "
+                              f"({lugares.index(self._ancla) + 1} de "
+                              f"{len(lugares)})")
+        self.lbl_serie.setText(texto)
+        self.lbl_serie.setToolTip(", ".join(elegidas[:20]))
+
+    def _mostrar_texto(self, texto: str, mapa=None):
+        """Cambia lo que muestra el panel del informe. `mapa` va solo cuando
+        es un informe; con un aviso no hay series que marcar."""
+        self._mapa, self._ancla = mapa, None
+        self.texto.setExtraSelections([])
+        self.texto.setPlainText(texto)
+        self._marcar_series(mover=False)
+
+    # ------------------------------------------------------------------
     # Zoom del informe
     # ------------------------------------------------------------------
     def _fijar_zoom(self, puntos: int):
@@ -417,6 +711,10 @@ class PestanaCofecha(QWidget):
         self._fijar_zoom(self.texto.font().pointSize() + pasos)
 
     def eventFilter(self, obj, event):
+        if (obj is self.buscador and event.type() == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Escape):
+            self.buscador.clear()
+            return True
         if (obj is self.texto.viewport()
                 and event.type() == QEvent.Type.Wheel
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
@@ -649,6 +947,8 @@ class PestanaCofecha(QWidget):
             df["Ancho_mm"], errors="coerce").dropna()}
 
     def _refrescar_lista(self):
+        elegidas = set(self._elegidas())
+        self.lista.blockSignals(True)
         self.lista.clear()
         for nombre in sorted(self.series):
             s = self.series[nombre]
@@ -657,6 +957,9 @@ class PestanaCofecha(QWidget):
                 f"{len(s)} años)")
             it.setData(Qt.ItemDataRole.UserRole, nombre)
             self.lista.addItem(it)
+            it.setSelected(nombre in elegidas)
+        self.lista.blockSignals(False)
+        self._marcar_series(mover=False)
         if self.series:
             p = min(int(s.index.min()) for s in self.series.values())
             u = max(int(s.index.max()) for s in self.series.values())
@@ -719,7 +1022,7 @@ class PestanaCofecha(QWidget):
         self.btn_cancelar.setVisible(True)
         self.barra.setVisible(True)
         self.barra.setValue(0)
-        self.texto.setPlainText("Analizando…")
+        self._mostrar_texto("Analizando…")
 
         self._firma_corrida = self._firma()
         self._hilo = _HiloAnalisis(dict(self.series), self._opciones_actuales(),
@@ -760,7 +1063,8 @@ class PestanaCofecha(QWidget):
         self._informe = ""
         self._firma_resultado = None
         self._archivos = []
-        self.texto.setPlainText("")
+        self._mostrar_texto("")
+        self.buscador.clear()
         self.btn_exportar.setEnabled(False)
         self.btn_copiar.setEnabled(False)
         self.barra.setVisible(False)
@@ -787,7 +1091,7 @@ class PestanaCofecha(QWidget):
 
     def _on_fallado(self, mensaje: str):
         self._fin_de_corrida()
-        self.texto.setPlainText(f"No se pudo completar el análisis:\n\n{mensaje}")
+        self._mostrar_texto(f"No se pudo completar el análisis:\n\n{mensaje}")
 
     def _fin_de_corrida(self):
         self.btn_correr.setEnabled(True)
@@ -799,12 +1103,13 @@ class PestanaCofecha(QWidget):
         """Regenera el texto del informe SIN volver a calcular nada."""
         if self._resultado is None:
             return
-        self._informe = _sal.generar_informe(
+        mapa = _sal.armar_informe(
             self._resultado,
             titulo=(self._nombre_archivo
                     or f"Colección de {self._resultado['n_series']} series"),
             partes=self.input_partes.currentData())
-        self.texto.setPlainText(self._informe)
+        self._informe = mapa.texto
+        self._mostrar_texto(self._informe, mapa)
         self.texto.moveCursor(self.texto.textCursor().MoveOperation.Start)
         self.btn_exportar.setEnabled(True)
         self.btn_copiar.setEnabled(True)
