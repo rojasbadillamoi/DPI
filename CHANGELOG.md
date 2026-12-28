@@ -569,8 +569,8 @@ cuando hace falta.
   y estadísticos. Con `Ctrl` se eligen varias, hasta ocho, cada una con su color.
   Si estás leyendo una parte, el informe se queda en ella y muestra ahí la serie.
 - **Buscador**, arriba del informe (`Ctrl+F`). Recibe el código, entero o una
-  parte, o un número: el Nº de la serie en el informe o el que lleva en su
-  código. Mientras escribes muestra las que calzan.
+  parte, o un número: el que lleva en su código o, después de esas, el Nº de la
+  serie en el informe. Mientras escribes muestra las que calzan.
 - **◀ y ▶** (`Mayús+F3` y `F3`) van al lugar anterior y al siguiente donde sale la
   serie, y al lado dice en qué parte estás.
 

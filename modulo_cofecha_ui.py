@@ -104,9 +104,9 @@ def orden_alfanumerico(nombre: str) -> tuple:
 def buscar_series(texto: str, nombres, numeros: dict[str, int]) -> list[str]:
     """Las series que calzan con `texto`, la más probable primero.
 
-    `texto` puede ser el código, entero o una parte, o un número: el Nº que la
-    serie lleva en el informe (`numeros`) o el que va dentro del código, con o
-    sin ceros (4 encuentra COS04A).
+    `texto` puede ser el código, entero o una parte, o un número: el que va
+    dentro del código, con o sin ceros (4 encuentra COS04A), o el Nº que la
+    serie lleva en el informe (`numeros`). El del código va primero.
     """
     t = texto.strip().casefold()
     if not t:
@@ -117,9 +117,9 @@ def buscar_series(texto: str, nombres, numeros: dict[str, int]) -> list[str]:
         cod = nombre.casefold()
         if cod == t:
             puesto = 0
-        elif n is not None and t[0] != "0" and numeros.get(nombre) == n:
-            puesto = 1
         elif n is not None and n in map(int, re.findall(r"[0-9]+", cod)):
+            puesto = 1
+        elif n is not None and t[0] != "0" and numeros.get(nombre) == n:
             puesto = 2
         elif cod.startswith(t):
             puesto = 3
@@ -472,8 +472,8 @@ class PestanaCofecha(QWidget):
         self.buscador = QLineEdit()
         self.buscador.setPlaceholderText("🔎 Buscar serie: número o código")
         self.buscador.setToolTip(
-            "Escribe el código, entero o una parte, o un número: el Nº de la\n"
-            "serie en el informe o el que lleva en su código.\n\n"
+            "Escribe el código, entero o una parte, o un número: el que lleva\n"
+            "en su código o el Nº de la serie en el informe.\n\n"
             "Enter va a la primera de la lista; otra vez Enter, a la que sigue.\n"
             "Ctrl+F para llegar aquí, Esc para borrar.")
         self.buscador.setClearButtonEnabled(True)

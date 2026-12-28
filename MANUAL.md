@@ -770,8 +770,8 @@ de la Parte 6, por ejemplo. Las partes 3 y 4 son de la maestra y no llevan
 marcas.
 
 Para encontrarla está el buscador de arriba (`Ctrl+F`). Escribe el código, entero
-o una parte, o un número. Un número puede ser el Nº de la serie en el informe o el
-que lleva en su código: con `4` salen la serie Nº 4 y también `COS04A`. `Enter`
+o una parte, o un número. Con un número salen primero las que lo llevan en su
+código —con `4`, `COS04A`— y después la que tiene ese Nº en el informe. `Enter`
 va a la primera de la lista, y otra vez `Enter` a la que sigue.
 
 `💾 Exportar informe (.OUT)` entrega el archivo de siete partes, el mismo que
