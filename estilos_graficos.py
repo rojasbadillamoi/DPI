@@ -537,7 +537,7 @@ def exportar_grafico_con_dialogo(parent, widget_grafico, *,
     if not curvas:
         QMessageBox.information(
             parent, "Nada que exportar",
-            "El gráfico está vacío. Generá o cargá datos antes de descargarlo.")
+            "El gráfico está vacío. Genera o carga datos antes de descargarlo.")
         return None
 
     dlg = QDialog(parent)

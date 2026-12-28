@@ -347,7 +347,7 @@ def _crear_barra_zoom(plot_widget, *, nombre_exportar: str = "",
         btn_export = QPushButton("💾 Descargar")
         btn_export.setToolTip(
             "Guardar el gráfico como imagen para publicar.\n\n"
-            "Se vuelve a dibujar con matplotlib, así que podés elegir la\n"
+            "Se vuelve a dibujar con matplotlib, así que puedes elegir la\n"
             "paleta (Claro, Oscuro, Alto contraste, Sepia), el formato\n"
             "(PNG, SVG o PDF) y la resolución, sin depender del tamaño\n"
             "que tenga la ventana.")
@@ -12458,7 +12458,7 @@ def _mostrar_dialogo_eps_rbar(parent, meta: dict, nombre_cronologia: str):
     if not eps_dict:
         QMessageBox.information(parent, "Sin datos",
             "Esta cronología no tiene EPS móvil calculado.\n\n"
-            "Para verlo, regenerala con varias series desde la "
+            "Para verlo, vuelve a generarla con varias series desde la "
             "ventana de Cronología.")
         return
 
