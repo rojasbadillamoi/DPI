@@ -736,6 +736,11 @@ con el mismo nombre se reemplaza por la del archivo. Si ya había un informe, se
 vuelve a calcular solo al agregar o quitar series. Bajo la lista queda cuántas
 eran nuevas, cuántas se actualizaron y cuáles.
 
+Lo que cargas junto queda en orden alfanumérico, y lo que agregas después va
+arriba, en la lista y en el informe. El Nº de cada serie es su lugar en la lista,
+así que cambia al agregar otras; si comparas con una corrida de COFECHA, guíate
+por el código.
+
 Las opciones por defecto (spline 32 años, segmentos de 50 con avance de 25,
 logaritmos, modelo autorregresivo) son las de COFECHA. Cámbialas solo si sabes
 por qué. El largo de segmento queda guardado, y el informe de Co-datación usa

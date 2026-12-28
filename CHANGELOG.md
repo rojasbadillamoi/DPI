@@ -576,6 +576,14 @@ cuando hace falta.
 
 El color es solo para la pantalla: el `.OUT` y lo que se copia no cambian.
 
+## 0.23 Las series agregadas después van arriba en COFECHA **[nuevo]**
+
+Las series de una carga quedan en orden alfanumérico, con `COS4` antes que
+`COS10`. Las que se agregan después van arriba, también en ese orden entre ellas,
+y las que solo se actualizan no cambian de lugar. La lista y el informe llevan
+el mismo orden: antes la lista iba ordenada y el informe seguía el del archivo,
+así que el Nº de una serie no correspondía a su lugar en la lista.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

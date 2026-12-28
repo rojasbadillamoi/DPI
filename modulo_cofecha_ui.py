@@ -92,6 +92,15 @@ COLORES_MARCA = ("#5bc0de", "#f0ad4e", "#9b59b6", "#5cb85c",
 OPACIDAD_MARCA = 62
 
 
+def orden_alfanumerico(nombre: str) -> tuple:
+    """Clave para ordenar códigos con sus números como números: COS4 va antes
+    que COS10. Sin mirar mayúsculas."""
+    trozos = re.split(r"([0-9]+)", nombre.casefold())
+    # Los trozos impares son siempre los números; así nunca se compara un
+    # número con un texto.
+    return ([int(t) if k % 2 else t for k, t in enumerate(trozos)], nombre)
+
+
 def buscar_series(texto: str, nombres, numeros: dict[str, int]) -> list[str]:
     """Las series que calzan con `texto`, la más probable primero.
 
@@ -182,6 +191,8 @@ class PestanaCofecha(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # En este orden van en la lista y en el informe: cada carga en orden
+        # alfanumérico, la más reciente arriba (ver agregar_archivos).
         self.series: dict[str, pd.Series] = {}
         self._resultado = None
         self._informe = ""
@@ -812,8 +823,9 @@ class PestanaCofecha(QWidget):
 
     def agregar_archivos(self, rutas: list[str], no_sirven: list[str] = ()):
         """Suma a la colección las series de `rutas`, elegidas con el botón o
-        arrastradas. Las que ya estaban se actualizan con lo que diga el
-        archivo. Si ya había un informe, se vuelve a analizar."""
+        arrastradas. Las nuevas van arriba, en orden alfanumérico entre ellas.
+        Las que ya estaban se actualizan con lo que diga el archivo, sin
+        cambiar de lugar. Si ya había un informe, se vuelve a analizar."""
         nuevas, cambiadas, iguales = [], [], []
         problemas = [f"{os.path.basename(r.rstrip('/'))}: "
                      + ("no tiene archivos de series" if os.path.isdir(r)
@@ -866,7 +878,13 @@ class PestanaCofecha(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
 
+        if nuevas:
+            arriba = sorted(nuevas, key=orden_alfanumerico)
+            ya_estaban = [n for n in self.series if n not in set(nuevas)]
+            self.series = {n: self.series[n] for n in arriba + ya_estaban}
         self._refrescar_lista()
+        if nuevas:
+            self.lista.scrollToTop()
         partes = []
         if nuevas:
             partes.append(f"{len(nuevas)} " + ("nueva" if len(nuevas) == 1
@@ -950,8 +968,7 @@ class PestanaCofecha(QWidget):
         elegidas = set(self._elegidas())
         self.lista.blockSignals(True)
         self.lista.clear()
-        for nombre in sorted(self.series):
-            s = self.series[nombre]
+        for nombre, s in self.series.items():
             it = QListWidgetItem(
                 f"{nombre}   ({int(s.index.min())}–{int(s.index.max())}, "
                 f"{len(s)} años)")
@@ -994,12 +1011,13 @@ class PestanaCofecha(QWidget):
         """Identifica la corrida: series cargadas + opciones de cálculo.
 
         De cada serie van también los valores: con solo los nombres, volver a
-        cargar una serie corregida dejaba el informe con las cifras viejas.
+        cargar una serie corregida dejaba el informe con las cifras viejas. El
+        orden también cuenta: es el Nº de cada una en el informe.
         Deliberadamente NO incluye las partes a imprimir.
         """
         return (tuple((n, hash(s.index.to_numpy().tobytes()
                                + s.to_numpy().tobytes()))
-                      for n, s in sorted(self.series.items())),
+                      for n, s in self.series.items()),
                 tuple(sorted(self._opciones_actuales().items())))
 
     def analizar(self):
