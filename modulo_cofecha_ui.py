@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 
 import modulo_cofecha as _cof
 import modulo_cofecha_salida as _sal
+import modulo_interfaz as _ui
 from estilos import SECUNDARIO_QSS, color_secundario
 from modulo_codatacion import (
     leer_tucson_multi, leer_tabular, leer_columna_multi_hojas,
@@ -113,6 +114,7 @@ class PestanaCofecha(QWidget):
         # ── Panel izquierdo: series y opciones ──────────────────────
         izq = QWidget()
         lay_izq = QVBoxLayout(izq)
+        _ui.textos_enteros(izq)
         lay_izq.setContentsMargins(0, 0, 0, 0)
 
         fila_carga = QHBoxLayout()
@@ -253,6 +255,7 @@ class PestanaCofecha(QWidget):
         # ── Panel derecho: informe ──────────────────────────────────
         der = QWidget()
         lay_der = QVBoxLayout(der)
+        _ui.textos_enteros(der)
         lay_der.setContentsMargins(0, 0, 0, 0)
 
         self.texto = QPlainTextEdit()

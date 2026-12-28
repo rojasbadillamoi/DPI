@@ -19,6 +19,7 @@ import modulo_transformacion as _tr
 import modulo_quiebres as _qb
 import ficha_dendrored as _fd
 import modulo_historial as _hist
+import modulo_interfaz as _ui
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QListWidget, QListWidgetItem,
@@ -27,7 +28,7 @@ from PyQt6.QtWidgets import (
     QHeaderView, QAbstractItemView, QDialog, QFormLayout,
     QComboBox, QCheckBox, QLineEdit, QTextEdit, QGroupBox,
     QDialogButtonBox, QApplication, QProgressDialog,
-    QScrollArea, QRadioButton, QButtonGroup, QFrame,
+    QRadioButton, QButtonGroup, QFrame,
     QSlider,
     QTabWidget, QPlainTextEdit,
     QTextBrowser, QDateEdit,
@@ -282,6 +283,16 @@ def _agregar_hover_anio(plot_widget, formato="Año {anio}", extra=None):
         plot_widget._hover_anio_mover = _mover  # para pruebas/reuso
     except Exception:
         pass
+
+
+def _con_rotulo(rotulo: str, w: QWidget) -> QWidget:
+    """`w` con su rótulo a la izquierda, para que no se separen."""
+    caja = QWidget()
+    fila = QHBoxLayout(caja)
+    fila.setContentsMargins(0, 0, 0, 0)
+    fila.addWidget(QLabel(rotulo))
+    fila.addWidget(w, 1)
+    return caja
 
 
 def _crear_barra_zoom(plot_widget, *, nombre_exportar: str = "",
@@ -5791,6 +5802,7 @@ class VentanaTablaOffset(QDialog):
                  serie_a=None, serie_b=None, parent=None,
                  nombre_serie=None, panel_ref=None, nombre_referencia=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle("Resultados de Análisis de Desfases")
         self._nombre_serie = nombre_serie
         self._panel_ref = panel_ref
@@ -6307,6 +6319,7 @@ class DialogoComparacionMultiple(QDialog):
 
     def __init__(self, resultados: list[dict], nombre_crono: str, parent=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle(
             f"Comparación múltiple vs cronología '{nombre_crono}'")
         self.resize(900, 600)
@@ -7959,6 +7972,7 @@ class DialogoCurvasNegativas(QDialog):
     def __init__(self, series, problematicas, maestra, metodo_original,
                  parent=None, ventana_mm=None, rigidez=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle("Series con curva de ajuste negativa")
         self.resize(1000, 700)
         self._series = series
@@ -8242,10 +8256,7 @@ class PanelCodatacion(QWidget):
         # ═══════════════════════════════════════════════════════════════
         # PANEL IZQUIERDO: Scroll area con secciones colapsables
         # ═══════════════════════════════════════════════════════════════
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setMinimumWidth(220)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll = _ui.PanelDesplazable()
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         widget_izq = QWidget()
@@ -8257,11 +8268,9 @@ class PanelCodatacion(QWidget):
         panel_izq.setSpacing(6)
 
         # ── BLOQUE FIJO ARRIBA: Carga y gestión de series ──
-        fila_carga = QHBoxLayout()
         self.btn_cargar_rwl = QPushButton("📂 Series")
         self.btn_cargar_rwl.setToolTip("Cargar series de medición")
         self.btn_cargar_rwl.clicked.connect(self.cargar_archivos_rwl)
-        fila_carga.addWidget(self.btn_cargar_rwl)
         self.btn_cargar_crono = QPushButton("📚 Crono")
         self.btn_cargar_crono.setToolTip(
             "Cargar una cronología externa.\n"
@@ -8270,7 +8279,6 @@ class PanelCodatacion(QWidget):
             "QPushButton{background-color:#6f42c1; color:white; font-weight:bold;}"
             "QPushButton:hover{background-color:#5a32a3;}")
         self.btn_cargar_crono.clicked.connect(self.cargar_cronologias_externas)
-        fila_carga.addWidget(self.btn_cargar_crono)
 
         # Series solo para el contraste: no entran a la lista ni se cofechan.
         # Sirven cuando se tiene la cronología ya hecha y una sola serie por
@@ -8285,8 +8293,8 @@ class PanelCodatacion(QWidget):
             "Si ya cargaste series acá o construiste la cronología en su\n"
             "pestaña, esas se usan solas y este botón no hace falta.")
         self.btn_series_nulo.clicked.connect(self.cargar_series_referencia)
-        fila_carga.addWidget(self.btn_series_nulo)
-        panel_izq.addLayout(fila_carga)
+        panel_izq.addWidget(_ui.FilaAdaptable(
+            self.btn_cargar_rwl, self.btn_cargar_crono, self.btn_series_nulo))
 
         self.btn_toggle_sel = QPushButton("☑ Des / Seleccionar Todo")
         self.btn_toggle_sel.clicked.connect(self.toggle_seleccion)
@@ -8303,29 +8311,23 @@ class PanelCodatacion(QWidget):
         QShortcut(QKeySequence(Qt.Key.Key_Delete), self.lista_series).activated.connect(self.eliminar_series)
         QShortcut(QKeySequence(Qt.Key.Key_Backspace), self.lista_series).activated.connect(self.eliminar_series)
 
-        fila_btns = QHBoxLayout()
         btn_elim = QPushButton("🗑️ Eliminar")
         btn_elim.setStyleSheet("background-color: #d9534f; color: white;")
         btn_elim.clicked.connect(self.eliminar_series)
-        fila_btns.addWidget(btn_elim)
         btn_anio = QPushButton("📅 Editar Año Base")
         btn_anio.setStyleSheet("background-color: #f0ad4e; color: white; font-weight: bold;")
         btn_anio.clicked.connect(self.editar_anio_serie)
-        fila_btns.addWidget(btn_anio)
-        panel_izq.addLayout(fila_btns)
+        panel_izq.addWidget(_ui.FilaAdaptable(btn_elim, btn_anio))
 
-        fila_exp = QHBoxLayout()
         btn_exp = QPushButton("💾 Exportar Seleccionada")
         btn_exp.clicked.connect(self.exportar_serie_codatada)
-        fila_exp.addWidget(btn_exp)
         btn_hist = QPushButton("📜 Historial")
         btn_hist.setToolTip(
             "Historial de cambios de la sesión: cada carga y cada corrección\n"
             "de anillos o de datación, con los parámetros que la produjeron.\n"
             "Se exporta a CSV o a JSON (con las series originales).")
         btn_hist.clicked.connect(self.abrir_historial)
-        fila_exp.addWidget(btn_hist)
-        panel_izq.addLayout(fila_exp)
+        panel_izq.addWidget(_ui.FilaAdaptable(btn_exp, btn_hist))
 
         # Botón directo de comparación múltiple vs cronología activa.
         # Permite al usuario marcar varias series en la lista y compararlas
@@ -8496,15 +8498,11 @@ class PanelCodatacion(QWidget):
             "📊 Cofechado con Año Conocido", expandida=False)
 
         # Parámetros del motor (compactos lado a lado)
-        fila_params = QHBoxLayout()
-        fila_params.addWidget(QLabel("Ventana:"))
         self.spin_ventana = SpinBoxFlechas()
         self.spin_ventana.setRange(10, 200)
         self.spin_ventana.setValue(VENTANA_COFECHADO_DEFECTO)
         self.spin_ventana.setSingleStep(10)
         self.spin_ventana.setSuffix(" años")
-        fila_params.addWidget(self.spin_ventana)
-        fila_params.addWidget(QLabel("Máx corr:"))
         self.spin_max_corr = SpinBoxFlechas()
         self.spin_max_corr.setRange(1, 20)
         self.spin_max_corr.setValue(MAX_CORRECCION)
@@ -8515,8 +8513,9 @@ class PanelCodatacion(QWidget):
             "todo error real; súbelo si sospechas uno mayor, por ejemplo una "
             "serie corrida varios años.\nSubirlo hace más lenta la "
             "co-datación y algo menos precisa para los errores pequeños.")
-        fila_params.addWidget(self.spin_max_corr)
-        sec_conocido.agregar_layout(fila_params)
+        sec_conocido.agregar_widget(_ui.FilaAdaptable(
+            _con_rotulo("Ventana:", self.spin_ventana),
+            _con_rotulo("Máx corr:", self.spin_max_corr)))
 
         # Anclaje: qué extremo de la serie queda fijo al insertar/eliminar
         # un anillo. Para árboles vivos fechados desde la corteza (el caso
@@ -8524,9 +8523,7 @@ class PanelCodatacion(QWidget):
         # falta, la serie sigue terminando en el mismo año y se corrige todo
         # lo anterior. Con médula fija la serie se corría hacia el presente y
         # el buscador proponía años equivocados.
-        fila_ancla = QHBoxLayout()
-        fila_ancla.addWidget(QLabel("Anclar en:"))
-        self.combo_anclaje = QComboBox()
+        self.combo_anclaje = _ui.ComboAngosto(letras=14)
         self.combo_anclaje.addItem("Corteza (último año fijo)", "corteza")
         self.combo_anclaje.addItem("Médula (primer año fijo)", "medula")
         self.combo_anclaje.setToolTip(
@@ -8538,8 +8535,8 @@ class PanelCodatacion(QWidget):
             "• Médula: el primer año queda fijo y se desplazan los posteriores.\n"
             "  Para series flotantes o fechadas desde la médula."
         )
-        fila_ancla.addWidget(self.combo_anclaje, 1)
-        sec_conocido.agregar_layout(fila_ancla)
+        sec_conocido.agregar_widget(_ui.FilaAdaptable(
+            QLabel("Anclar en:"), self.combo_anclaje, estirar=1))
 
         self.btn_ver_cofechado = QPushButton("📊 Ver Cofechado Actual")
         self.btn_ver_cofechado.setStyleSheet("background-color: #5bc0de; color: white;")
@@ -8571,7 +8568,7 @@ class PanelCodatacion(QWidget):
         lbl_met = QLabel("📐 Métrica del gráfico:")
         lbl_met.setStyleSheet("font-size: 11px; padding-top: 4px;")
         sec_flotante.agregar_widget(lbl_met)
-        self.combo_metrica_offset = QComboBox()
+        self.combo_metrica_offset = _ui.ComboAngosto(letras=14)
         self.combo_metrica_offset.addItems([
             "🎯 Compuesto (las tres juntas)",
             "t-BP (Baillie-Pilcher)",
@@ -8598,9 +8595,7 @@ class PanelCodatacion(QWidget):
         # Criterio para ordenar los años de la zona compatible. Se aplica a
         # las sugerencias que vienen de la zona y a la lista de años del
         # informe. El de omisión es por probabilidad; por ancho es el de la 2.5.0.
-        _fila_orden = QHBoxLayout()
-        _fila_orden.addWidget(QLabel("Ordenar candidatas:"))
-        self.combo_orden_candidatas = QComboBox()
+        self.combo_orden_candidatas = _ui.ComboAngosto(letras=14)
         for _clave, _rot in (
                 ("probabilidad", "Por probabilidad (correlación y ancho)"),
                 ("correlacion", "Por correlación"),
@@ -8626,10 +8621,9 @@ class PanelCodatacion(QWidget):
         self.combo_orden_candidatas.setCurrentIndex(max(_i, 0))
         self.combo_orden_candidatas.currentIndexChanged.connect(
             self._cambio_orden_candidatas)
-        _fila_orden.addWidget(self.combo_orden_candidatas, 1)
-        _w_orden = QWidget()
-        _w_orden.setLayout(_fila_orden)
-        self.sec_sug.agregar_widget(_w_orden)
+        self.sec_sug.agregar_widget(_ui.FilaAdaptable(
+            QLabel("Ordenar candidatas:"), self.combo_orden_candidatas,
+            estirar=1))
 
         self.lbl_estado_sug = QLabel("")
         self.lbl_estado_sug.setWordWrap(True)
@@ -8653,8 +8647,7 @@ class PanelCodatacion(QWidget):
             " color:#ffffff;}")
         self.tabla_sugerencias.setHorizontalHeaderLabels(
             ["Año", "Tipo", "r antes", "r tras", "Δr"])
-        self.tabla_sugerencias.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Stretch)
+        _ui.columnas_legibles(self.tabla_sugerencias)
         self.tabla_sugerencias.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabla_sugerencias.setSelectionMode(
@@ -8729,16 +8722,13 @@ class PanelCodatacion(QWidget):
         fila.addWidget(self.spin_edit_year)
         sec_sim.agregar_layout(fila)
 
-        fila2 = QHBoxLayout()
         btn_ins = QPushButton("➕ Insertar")
         btn_ins.setStyleSheet("background-color: #5bc0de; color: white;")
         btn_ins.clicked.connect(self.simular_insertar)
-        fila2.addWidget(btn_ins)
         btn_del = QPushButton("➖ Borrar")
         btn_del.setStyleSheet("background-color: #d9534f; color: white;")
         btn_del.clicked.connect(self.simular_borrar)
-        fila2.addWidget(btn_del)
-        sec_sim.agregar_layout(fila2)
+        sec_sim.agregar_widget(_ui.FilaAdaptable(btn_ins, btn_del))
         btn_rst = QPushButton("🔄 Restaurar Original")
         btn_rst.clicked.connect(self.restaurar_serie)
         sec_sim.agregar_widget(btn_rst)
@@ -12475,6 +12465,7 @@ def _mostrar_dialogo_eps_rbar(parent, meta: dict, nombre_cronologia: str):
     dlg = QDialog(parent)
     nombre_safe = nombre_cronologia or "Cronología"
     dlg.setWindowTitle(f"EPS / Rbar — {nombre_safe}")
+    _ui.textos_enteros(dlg)
     dlg.resize(900, 600)
     lay = QVBoxLayout(dlg)
 
@@ -12776,6 +12767,7 @@ class VentanaCronologia(QWidget):
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(4, 4, 4, 4)
+        _ui.textos_enteros(left)
 
         left_layout.addWidget(QLabel("<b>Series disponibles:</b>"))
 
@@ -12795,6 +12787,7 @@ class VentanaCronologia(QWidget):
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
+        _ui.textos_enteros(right)
 
         box_cfg = QGroupBox("Configuración")
         form = QFormLayout(box_cfg)

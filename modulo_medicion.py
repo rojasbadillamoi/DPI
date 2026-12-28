@@ -4792,13 +4792,17 @@ class PestanaImagen(QWidget):
 
         self.btn_cfg_especie = QPushButton("⚙")
         self.btn_cfg_especie.setToolTip("Configurar parámetros de detección para esta especie")
-        self.btn_cfg_especie.setFixedWidth(28)
+        # Sin el mínimo de 80 puntos de la hoja de estilos, que es para
+        # palabras: con él, estos dos dejaban sin espacio a los demás.
+        self.btn_cfg_especie.setStyleSheet("min-width:0px; padding:6px 2px;")
+        self.btn_cfg_especie.setFixedWidth(34)
         self.btn_cfg_especie.clicked.connect(self._configurar_especie)
         self.btn_cfg_especie.hide()
 
         self.btn_nueva_especie = QPushButton("＋")
         self.btn_nueva_especie.setToolTip("Crear nuevo perfil de especie")
-        self.btn_nueva_especie.setFixedWidth(28)
+        self.btn_nueva_especie.setStyleSheet("min-width:0px; padding:6px 2px;")
+        self.btn_nueva_especie.setFixedWidth(34)
         self.btn_nueva_especie.clicked.connect(self._nueva_especie)
         self.btn_nueva_especie.hide()
 
@@ -4898,6 +4902,7 @@ class PestanaImagen(QWidget):
 
     def _construir_panel_radios(self) -> QWidget:
         panel = QWidget()
+        _ui.textos_enteros(panel)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(QLabel("Radios Guardados:"))
@@ -7184,6 +7189,7 @@ class PestanaImagen(QWidget):
         # ── Construir el diálogo ──────────────────────────────────────
         dlg = QDialog(self)
         dlg.setWindowTitle("Información de imagen — Configuración DPI")
+        _ui.textos_enteros(dlg)
         dlg.setMinimumWidth(500)
         layout = QVBoxLayout(dlg)
         layout.setSpacing(12)
@@ -7251,6 +7257,7 @@ class PestanaImagen(QWidget):
         # Botones rápidos de DPI común
         for dpi_preset in (1200, 1600, 2400, 3200):
             btn_p = QPushButton(str(dpi_preset))
+            btn_p.setStyleSheet("min-width:0px;")   # son cifras, no palabras
             btn_p.setMaximumWidth(60)
             btn_p.clicked.connect(lambda _, v=dpi_preset: spin_dpi.setValue(v))
             fila_override.addWidget(btn_p)

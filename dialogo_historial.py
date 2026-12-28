@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 import modulo_historial as _hist
+import modulo_interfaz as _ui
 from estilos import color_secundario
 
 _COLUMNAS = ("n", "Hora", "Serie", "Operación", "Qué se hizo", "Desde",
@@ -38,6 +39,7 @@ class DialogoHistorial(QDialog):
                  carpeta_inicial: str = "", serie_inicial: str | None = None,
                  al_exportar=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle("Historial de cambios de la co-datación")
         self.resize(980, 600)
         self._h = historial

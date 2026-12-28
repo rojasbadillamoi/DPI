@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QButtonGroup, QApplication,
 )
 
+import modulo_interfaz as _ui
 from modulo_codatacion import leer_tucson_multi, nombre_repetido
 from estilos import SECUNDARIO_QSS, color_secundario
 from constantes import (
@@ -374,6 +375,7 @@ class DialogoUnirRwl(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle("🔗 Unir archivos .rwl")
         self.setMinimumSize(700, 600)
 

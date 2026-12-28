@@ -26,12 +26,13 @@ from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsEllipseItem,
     QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem,
     QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QGroupBox, QHBoxLayout,
-    QLabel, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QTabWidget,
+    QLabel, QMessageBox, QPushButton, QSpinBox, QSplitter, QTabWidget,
     QTextBrowser, QVBoxLayout, QWidget,
 )
 
 import estilos_graficos as _gr
 import modulo_excentricidad as _exc
+import modulo_interfaz as _ui
 from estilos import color_secundario
 
 PUNTOS_BORDE = 48
@@ -208,6 +209,7 @@ class DialogoExcentricidad(QDialog):
                  estado: dict | None = None, codigo: str = "", carpeta: str = "",
                  parent=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle("Excentricidad e inclinación de la rodela")
         self.resize(1300, 860)
         self._img = img_bgr
@@ -394,9 +396,7 @@ class DialogoExcentricidad(QDialog):
         lay_p.addWidget(g_res)
         lay_p.addWidget(self._g_borde)
         lay_p.addStretch()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll = _ui.PanelDesplazable()
         scroll.setWidget(panel)
         derecha = QSplitter(Qt.Orientation.Vertical)
         derecha.addWidget(scroll)

@@ -271,6 +271,7 @@ def escribir_rwl_intensidad(
 # DIÁLOGO DE CONFIGURACIÓN
 # =============================================================================
 
+import modulo_interfaz as _ui
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QSpinBox,
     QDialogButtonBox, QLabel, QGroupBox, QCheckBox, QHBoxLayout,
@@ -287,6 +288,7 @@ class DialogoConfigBI(QDialog):
                  canal_vis: str = "B",
                  parent=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         if canales_activos is None:
             canales_activos = ["B", "G", "R", "Gray"]
         self.setWindowTitle("Configurar extracción de intensidad (BI/GI/RI)")

@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
 
 import estilos_graficos as _gr
 import modulo_entrenamiento as me
+import modulo_interfaz as _ui
 from estilos import color_secundario
 
 MAX_PIXELES_VISTA = 40e6     # imágenes más grandes se muestran reducidas
@@ -185,6 +186,7 @@ class DialogoEntrenar(QDialog):
     def __init__(self, especies: list[str], especie: str, actual: dict | None,
                  banda: int = 20, perfiles: dict | None = None, parent=None):
         super().__init__(parent)
+        _ui.textos_enteros(self)
         self.setWindowTitle("Entrenar la autodetección con radios ya medidos")
         self.resize(1360, 880)
         self.especie: str = especie

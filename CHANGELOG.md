@@ -491,6 +491,26 @@ vienen. Si el radio está muy lejos en años de los demás, se muestra solo ese,
 vista solo avanza cuando el anillo nuevo se sale por el borde, y no se mueve si
 se está mirando otra parte de la serie.
 
+## 0.17 Paneles y ventanas que quedaban cortados al achicarlos **[error]**
+
+Al angostar el panel izquierdo de Co-Datación, los botones, las listas y la
+tabla de sugerencias seguían igual de anchos y quedaban cortados a la derecha,
+sin forma de llegar a ellos. Lo mismo pasaba en la ventana de Excentricidad.
+En otras partes, al achicar, los botones perdían parte de su texto: la barra de
+arriba, «Terminar Radio», Cronología, COFECHA, Entrenar, Historial, la tabla de
+desfases, Comparación múltiple, Curvas negativas, EPS, la configuración de la
+intensidad y la información de la imagen.
+
+Ahora ningún panel se deja angostar más de lo que ocupa su contenido, y el
+contenido se acomoda: las filas que no caben pasan a dos líneas, el texto largo
+de una lista termina en «…» y se lee entero al abrirla, y la tabla de
+sugerencias se puede desplazar. En Co-Datación el panel llega a 230 puntos en
+modo compacto y a 315 en el normal.
+
+Los botones ⚙ y ＋ de la especie tienen el tamaño de su símbolo. Ocupaban lo
+mismo que uno con texto, y sin ese espacio de más la ventana se puede angostar
+algo más que antes en el modo normal.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

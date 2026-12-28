@@ -21,6 +21,11 @@ Escala
     QT_SCALE_FACTOR), así que el cambio se aplica al reiniciar. Agrandar
     solo las letras en vivo dejaría cortados los campos y botones de ancho
     fijo, que hay muchos.
+
+Paneles que se achican
+    Piezas para que nada quede cortado al mover el límite de un panel o
+    achicar una ventana: textos_enteros, PanelDesplazable, FilaAdaptable,
+    ComboAngosto y columnas_legibles.
 """
 
 import os
@@ -28,11 +33,13 @@ import re
 import sys
 import unicodedata
 
-from PyQt6.QtCore import QEvent, QObject, QProcess, QSettings
+from PyQt6.QtCore import QEvent, QObject, QProcess, QSettings, QSize, Qt
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import (
-    QAbstractButton, QApplication, QHBoxLayout, QMenu, QMessageBox,
-    QPushButton, QStyle, QStyleOptionButton, QTabBar, QWidget,
+    QAbstractButton, QApplication, QBoxLayout, QComboBox, QHBoxLayout,
+    QHeaderView, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+    QStyle, QStyleOptionButton, QStyleOptionComboBox, QTabBar, QTableWidget,
+    QWidget,
 )
 
 CLAVE_COMPACTO = "modo_compacto"
@@ -435,6 +442,232 @@ def iniciar(ventana: QWidget):
     _ventana = ventana
     guardado = _cfg().value(CLAVE_COMPACTO, False)
     fijar(guardado is True or str(guardado).lower() == "true")
+
+
+# ── Paneles que se achican ─────────────────────────────────────────────────
+
+_PROP_ANCHO_PUESTO = "dpi_ancho_puesto"
+_PROP_ANCHO_BASE = "dpi_ancho_base"
+
+
+def _ancho_para_el_texto(b: QPushButton):
+    """Que `b` no pueda quedar más angosto que su texto.
+
+    La hoja de estilos da a todos los botones un mínimo de 80 puntos, y con
+    un mínimo puesto Qt deja de cuidar que quepa el texto.
+    """
+    pide = b.minimumSizeHint().width()
+    if b.maximumWidth() < pide:
+        return   # ancho fijado por el código, casi siempre un solo símbolo
+    actual = b.minimumWidth()
+    if actual != b.property(_PROP_ANCHO_PUESTO):
+        b.setProperty(_PROP_ANCHO_BASE, actual)   # lo puso otro: es la base
+    nuevo = max(pide, b.property(_PROP_ANCHO_BASE) or 0)
+    b.setProperty(_PROP_ANCHO_PUESTO, nuevo)
+    if nuevo != actual:
+        b.setMinimumWidth(nuevo)
+
+
+class _CuidaTextos(QObject):
+    """Mantiene al día lo que hace textos_enteros()."""
+
+    _CAMBIOS = (QEvent.Type.Show, QEvent.Type.LayoutRequest,
+                QEvent.Type.StyleChange, QEvent.Type.ChildPolished)
+
+    def __init__(self, raiz: QWidget):
+        super().__init__(raiz)
+        self._raiz = raiz
+        raiz.installEventFilter(self)
+        self._vigilar(raiz)
+
+    def _vigilar(self, w: QWidget):
+        """Atiende a `w` y a todo lo que tiene dentro."""
+        for x in [w, *w.findChildren(QWidget)]:
+            if x.layout() is not None:
+                x.installEventFilter(self)   # si ya estaba, no se repite
+                self._ajustar(x)
+
+    @staticmethod
+    def _ajustar(w: QWidget):
+        for b in w.findChildren(
+                QPushButton,
+                options=Qt.FindChildOption.FindDirectChildrenOnly):
+            _ancho_para_el_texto(b)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in self._CAMBIOS and isinstance(obj, QWidget):
+            if ev.type() == QEvent.Type.Show:
+                self._vigilar(obj)
+            else:
+                self._ajustar(obj)
+            if obj is self._raiz and obj.isWindow():
+                self._minimo_de_la_ventana()
+        return False
+
+    def _minimo_de_la_ventana(self):
+        """Un diálogo con ancho mínimo puesto a mano puede quedar más chico
+        que su contenido: Qt solo lo cuida cuando no se le pone ninguno."""
+        v = self._raiz
+        if v.layout() is None or not (v.minimumWidth() or v.minimumHeight()):
+            return
+        pide = v.layout().totalMinimumSize()
+        if v.layout().hasHeightForWidth():   # tiene textos de varias líneas
+            pide.setHeight(max(pide.height(), v.layout()
+                               .minimumHeightForWidth(v.width())))
+        pantalla = v.screen()
+        if pantalla is not None:
+            pide = pide.boundedTo(pantalla.availableSize())
+        nuevo = pide.expandedTo(v.minimumSize())
+        if nuevo != v.minimumSize():
+            v.setMinimumSize(nuevo)
+
+
+def textos_enteros(raiz: QWidget):
+    """Que ningún botón de `raiz` (un panel o un diálogo) corte su texto al
+    achicarlo. Sirve también para los que se agreguen después."""
+    if raiz.findChild(_CuidaTextos, options=Qt.FindChildOption
+                      .FindDirectChildrenOnly) is None:
+        _CuidaTextos(raiz)
+
+
+class PanelDesplazable(QScrollArea):
+    """Panel que se desplaza hacia abajo y nunca corta lo que hay a la derecha.
+
+    No se deja angostar más que su contenido. Un QScrollArea con la barra
+    horizontal apagada sí se deja, y lo que no cabe queda fuera, sin forma de
+    llegar a él.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+    def setWidget(self, w: QWidget):
+        super().setWidget(w)
+        textos_enteros(w)
+
+    def _ancho_minimo(self) -> int:
+        w = self.widget()
+        if w is None:
+            return 0
+        # La barra cuenta aunque no se vea: si no, al abrir una sección
+        # aparecería encima del contenido.
+        return (w.minimumSizeHint().width() + 2 * self.frameWidth()
+                + self.verticalScrollBar().sizeHint().width())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(self._ancho_minimo(), super().minimumSizeHint().height())
+
+    def sizeHint(self) -> QSize:
+        return super().sizeHint().expandedTo(QSize(self._ancho_minimo(), 0))
+
+    def eventFilter(self, obj, ev):
+        if obj is self.widget() and ev.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obj, ev)
+
+
+class FilaAdaptable(QWidget):
+    """Fila que pasa a columna cuando no cabe a lo ancho.
+
+    `estirar` es el índice de lo que ocupa el ancho sobrante (por omisión,
+    todos por igual).
+    """
+
+    def __init__(self, *widgets, estirar: int | None = None, parent=None):
+        super().__init__(parent)
+        self._fila = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self._fila.setContentsMargins(0, 0, 0, 0)
+        # Que no tome el alto que le sobre al panel
+        self.setSizePolicy(QSizePolicy.Policy.Preferred,
+                           QSizePolicy.Policy.Fixed)
+        for i, w in enumerate(widgets):
+            self._fila.addWidget(w, 1 if estirar in (None, i) else 0)
+
+    def _anchos(self) -> list[int]:
+        items = [self._fila.itemAt(i) for i in range(self._fila.count())]
+        return [it.minimumSize().width() for it in items if not it.isEmpty()]
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(max(self._anchos(), default=0),
+                     super().minimumSizeHint().height())
+
+    def _acomodar(self):
+        anchos = self._anchos()
+        cabe = (sum(anchos) + self._fila.spacing() * (len(anchos) - 1)
+                <= self.width())
+        d = (QBoxLayout.Direction.LeftToRight if cabe
+             else QBoxLayout.Direction.TopToBottom)
+        if d != self._fila.direction():
+            self._fila.setDirection(d)
+            self.updateGeometry()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._acomodar()
+
+    def event(self, ev):
+        r = super().event(ev)
+        if ev.type() == QEvent.Type.LayoutRequest:
+            self._acomodar()
+        return r
+
+
+class ComboAngosto(QComboBox):
+    """Lista desplegable que se puede angostar: el texto que no cabe termina
+    en «…», y al abrirla las opciones se leen enteras."""
+
+    def __init__(self, parent=None, letras: int = 8):
+        super().__init__(parent)
+        self.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(letras)
+
+    def initStyleOption(self, op: QStyleOptionComboBox):
+        super().initStyleOption(op)
+        campo = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox, op,
+            QStyle.SubControl.SC_ComboBoxEditField, self)
+        op.currentText = op.fontMetrics.elidedText(
+            op.currentText, Qt.TextElideMode.ElideRight, campo.width() - 4)
+
+    def showPopup(self):
+        v = self.view()
+        v.setMinimumWidth(v.sizeHintForColumn(0) + 2 * v.frameWidth()
+                          + v.verticalScrollBar().sizeHint().width())
+        super().showPopup()
+
+
+class columnas_legibles(QObject):
+    """Reparte el ancho de la tabla entre sus columnas y, cuando no alcanza,
+    deja a cada una el de su contenido y muestra la barra horizontal."""
+
+    def __init__(self, tabla: QTableWidget):
+        super().__init__(tabla)
+        self._tabla = tabla
+        tabla.viewport().installEventFilter(self)
+        m = tabla.model()
+        for señal in (m.rowsInserted, m.rowsRemoved, m.dataChanged):
+            señal.connect(self._acomodar)
+        self._acomodar()
+
+    def eventFilter(self, _obj, ev):
+        if ev.type() == QEvent.Type.Resize:
+            self._acomodar()
+        return False
+
+    def _acomodar(self, *_):
+        t, h = self._tabla, self._tabla.horizontalHeader()
+        n = t.columnCount()
+        pide = max((max(h.sectionSizeHint(c), t.sizeHintForColumn(c))
+                    for c in range(n)), default=0)
+        modo = (QHeaderView.ResizeMode.Stretch
+                if pide * n <= t.viewport().width()
+                else QHeaderView.ResizeMode.ResizeToContents)
+        if n and h.sectionResizeMode(0) != modo:
+            h.setSectionResizeMode(modo)
 
 
 # ── Controles ─────────────────────────────────────────────────────────────

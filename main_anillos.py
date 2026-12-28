@@ -103,6 +103,7 @@ class VentanaAnillos(QMainWindow):
         # ── Pestaña Imágenes y Medición ───────────────────────────────────
         panel_imagenes = QWidget()
         layout_img = QVBoxLayout(panel_imagenes)
+        _ui.textos_enteros(panel_imagenes)
 
         barra_top = QHBoxLayout()
         barra_top.setSpacing(6)
