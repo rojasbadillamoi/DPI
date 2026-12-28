@@ -145,13 +145,11 @@ class VentanaAnillos(QMainWindow):
         barra_top.addWidget(self.spin_corteza_global)
 
         self.check_medula_global = QCheckBox("🌱 Médula")
-        # Color blanco explícito en vez de `palette(buttonText)` que en
-        # Linux devuelve el color del tema NATIVO del sistema (negro por
-        # defecto), no el de nuestro stylesheet. Eso hacía que el texto
-        # "Médula"/"Corteza" se viera negro sobre fondo oscuro.
+        # Sin color propio: lo pone la hoja de estilos de cada tema. Tenía
+        # blanco fijo y en el tema claro el texto no se veía. Tampoco sirve
+        # `palette(buttonText)`, que en Linux da el del tema del sistema.
         self.check_medula_global.setStyleSheet(
-            "QCheckBox{color:white}"
-            " QCheckBox::indicator{width:13px;height:13px;border:2px solid #888;"
+            "QCheckBox::indicator{width:13px;height:13px;border:2px solid #888;"
             "border-radius:2px;background:transparent}"
             " QCheckBox::indicator:checked{border:2px solid #FF8C00;background:#FF8C00}")
         self.check_medula_global.setToolTip(
@@ -160,8 +158,7 @@ class VentanaAnillos(QMainWindow):
 
         self.check_corteza_global = QCheckBox("🪵 Corteza")
         self.check_corteza_global.setStyleSheet(
-            "QCheckBox{color:white}"
-            " QCheckBox::indicator{width:13px;height:13px;border:2px solid #888;"
+            "QCheckBox::indicator{width:13px;height:13px;border:2px solid #888;"
             "border-radius:2px;background:transparent}"
             " QCheckBox::indicator:checked{border:2px solid #FF8C00;background:#FF8C00}")
         self.check_corteza_global.setToolTip(

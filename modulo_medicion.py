@@ -4934,6 +4934,7 @@ class PestanaImagen(QWidget):
         panel = QWidget()
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 5, 0, 0)
+        _ui.textos_enteros(panel)
 
         # ── Fila de referencia + controles ───────────────────────────────
         fila_maestra = QHBoxLayout()
@@ -4963,7 +4964,7 @@ class PestanaImagen(QWidget):
         self.btn_eliminar_maestra.setFixedWidth(32)
         self.btn_eliminar_maestra.setStyleSheet(
             "QPushButton{background-color:#a94442; color:white; "
-            "padding:2px; border-radius:3px; min-width:0px;}"
+            "padding:2px; border-radius:3px; min-width:28px;}"
             "QPushButton:hover{background-color:#c9302c;}"
             "QPushButton:disabled{background-color:#555; color:#888;}"
         )
@@ -4974,7 +4975,7 @@ class PestanaImagen(QWidget):
         # Combo selector de maestra propia
         fila_maestra.addSpacing(12)
         fila_maestra.addWidget(QLabel("Maestra:"))
-        self.combo_maestra = QComboBox()
+        self.combo_maestra = _ui.ComboAngosto(letras=16)
         self.combo_maestra.setToolTip(
             "Serie propia usada como referencia cuando no hay archivo externo cargado."
         )
@@ -5014,10 +5015,12 @@ class PestanaImagen(QWidget):
 
         fila_maestra.addStretch()
 
-        # Label de r total
+        # r total de cada radio. Va al lado del zoom y se dobla: dentro de la
+        # fila de la referencia no se doblaba, y con seis radios la ventana
+        # pedía más ancho que la pantalla.
         self.lbl_r_total = QLabel("")
+        self.lbl_r_total.setWordWrap(True)
         self.lbl_r_total.setStyleSheet("font-size:12px; font-weight:bold;")
-        fila_maestra.addWidget(self.lbl_r_total)
 
         self.btn_calcular_bi = QPushButton("🎨 Calcular BI")
         self.btn_calcular_bi.setToolTip(
@@ -5049,7 +5052,8 @@ class PestanaImagen(QWidget):
         fila_maestra.addWidget(self.btn_guardar_bi)
 
         self._btn_cfg_bi = QPushButton("⚙")
-        self._btn_cfg_bi.setFixedWidth(28)
+        self._btn_cfg_bi.setStyleSheet("min-width:28px; padding:6px 2px;")
+        self._btn_cfg_bi.setFixedWidth(34)
         self._btn_cfg_bi.setToolTip("Configurar banda de muestreo y canales")
         self._btn_cfg_bi.clicked.connect(self._configurar_bi)
         fila_maestra.addWidget(self._btn_cfg_bi)
@@ -5086,9 +5090,13 @@ class PestanaImagen(QWidget):
         # imprescindibles para poder mirar el detalle año a año.
         try:
             from modulo_codatacion import _crear_barra_zoom
-            layout.addWidget(_crear_barra_zoom(self.grafico_unif))
+            barra_zoom = _crear_barra_zoom(self.grafico_unif)
+            barra_zoom.layout().addSpacing(12)
+            barra_zoom.layout().addWidget(self.lbl_r_total, 1)
+            layout.addWidget(barra_zoom)
         except Exception as _e:
             print("No se pudo agregar la barra de zoom:", _e)
+            layout.addWidget(self.lbl_r_total)
 
         # ── Crosshair interactivo: línea vertical + etiqueta de año ────────
         from pyqtgraph import InfiniteLine, TextItem, SignalProxy
@@ -5951,10 +5959,8 @@ class PestanaImagen(QWidget):
         if not ruta:
             return
         try:
-            # AQUÍ ESTÁ EL CAMBIO PRINCIPAL
-            self.serie_maestra, self.nombre_maestra = leer_dendro_auto(ruta)
-
-            self.lbl_nombre_maestra.setText(self.nombre_maestra)
+            self.serie_maestra, _ = leer_dendro_auto(ruta)
+            self._nombrar_referencia(ruta)
             self.lbl_nombre_maestra.setStyleSheet("color:#5cb85c;")
             self.btn_eliminar_maestra.setEnabled(True)
             self._actualizar_grafico_rt()
@@ -5969,6 +5975,23 @@ class PestanaImagen(QWidget):
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Error", f"No se pudo leer la referencia:\n{exc}")
             
+    def _nombrar_referencia(self, ruta: str, icono: str = ""):
+        """La referencia se llama como su archivo, con la extensión.
+
+        El ID que trae adentro es el de una muestra: en un .rwl con varias
+        salía el de la última, y se confundía con los radios que se miden. Si
+        además coincidía con el código de uno, las dos curvas quedaban con la
+        misma clave en `_plot_items` y se trataban como una sola.
+        """
+        nombre = os.path.basename(ruta)
+        self.nombre_maestra = nombre
+        corto = nombre if len(nombre) <= 26 else f"{nombre[:14]}…{nombre[-11:]}"
+        self.lbl_nombre_maestra.setText(icono + corto)
+        n = self.serie_maestra.attrs.get("n_series", 1)
+        self.lbl_nombre_maestra.setToolTip(
+            nombre + (f"\nPromedio de los anchos de las {n} series del archivo"
+                      if n > 1 else ""))
+
     def _cargar_serie_wid(self):
         """Carga una cronología CooRecorder (.wid) como serie de referencia."""
         ruta, _ = QFileDialog.getOpenFileName(
@@ -5979,8 +6002,8 @@ class PestanaImagen(QWidget):
         if not ruta:
             return
         try:
-            self.serie_maestra, self.nombre_maestra = leer_wid(ruta)
-            self.lbl_nombre_maestra.setText(f"🌲 {self.nombre_maestra}")
+            self.serie_maestra, _ = leer_wid(ruta)
+            self._nombrar_referencia(ruta, "🌲 ")
             self.lbl_nombre_maestra.setStyleSheet("color:#5bc0de; font-weight:bold;")
             self.btn_eliminar_maestra.setEnabled(True)
             self._actualizar_grafico_rt()
@@ -5999,6 +6022,7 @@ class PestanaImagen(QWidget):
         self.serie_maestra = None
         self.nombre_maestra = "Ninguna"
         self.lbl_nombre_maestra.setText("Ninguna")
+        self.lbl_nombre_maestra.setToolTip("")
         self.lbl_nombre_maestra.setStyleSheet(f"color:{SECUNDARIO_QSS};")
         self.btn_eliminar_maestra.setEnabled(False)
         # Limpiar items del gráfico que referenciaban la externa
@@ -6437,7 +6461,8 @@ class PestanaImagen(QWidget):
             r_tot = self._r_global(anios, anchos, anios_m, anchos_m)
             c = _col(r_tot)
             sym = _simbolo(r_tot)
-            val = f"{r_tot:+.2f}" if r_tot is not None else "—"
+            # El espacio fijo evita que la línea se corte entre «r=» y «—»
+            val = f"{r_tot:+.2f}" if r_tot is not None else "&nbsp;—"
             # Overlap
             sa = pd.Series(anchos, index=anios)
             sb = pd.Series(anchos_m, index=anios_m)
@@ -6445,10 +6470,11 @@ class PestanaImagen(QWidget):
             partes_total.append(
                 f"<span style='color:{color}'><b>{nombre}</b></span>"
                 f"&nbsp;<span style='color:{c}'>{sym}&nbsp;r={val}</span>"
-                f"&nbsp;<span style='color:{color_secundario()}'>({n_ov} años)</span>"
+                f"&nbsp;<span style='color:{color_secundario()}'>({n_ov}&nbsp;años)</span>"
             )
 
-        self.lbl_r_total.setText("&nbsp;&nbsp;&nbsp;".join(partes_total))
+        # Con un espacio común entre radios, para que la línea se corte ahí
+        self.lbl_r_total.setText("&nbsp;&nbsp; ".join(partes_total))
 
         # Línea inferior: desglose por ventana
         if not partes_total:

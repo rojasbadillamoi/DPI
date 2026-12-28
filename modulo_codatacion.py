@@ -1207,9 +1207,11 @@ def leer_archivo_tucson(ruta: str) -> tuple[pd.DataFrame, str]:
 
     lineas = _lineas_tucson(ruta)
     ids = _ids_que_encabezan(lineas)
+    leidas = set()
     for ln in lineas:
         for sid, anio_base, vals in _partir_registros_tucson(ln, ids):
             id_serie = sid
+            leidas.add(sid)
             div = _prec.get(id_serie, TUCSON_DIVISOR)
             for i, valor in enumerate(vals):
                 # 999 solo es fin de serie cuando el archivo está en
@@ -1229,6 +1231,7 @@ def leer_archivo_tucson(ruta: str) -> tuple[pd.DataFrame, str]:
         raise ValueError(f"No se encontraron datos válidos en: {os.path.basename(ruta)}")
     df = df.groupby("Anio").mean()
     df.sort_index(inplace=True)
+    df.attrs["n_series"] = len(leidas)
     return df, id_serie
 
 
@@ -1388,6 +1391,10 @@ def leer_dendro_auto(ruta: str):
     formatos de COLUMNA (año + valor) en texto, CSV, Excel y ODS. Esto
     último es necesario porque las cronologías que genera DPI se exportan en
     dos columnas: sin esto no se podían volver a cargar como referencia.
+
+    Devuelve (DataFrame, nombre). De un Tucson o un compacto con varias
+    series se entrega el promedio de sus anchos por año, y `attrs["n_series"]`
+    dice de cuántas; el nombre es entonces el de una de ellas.
     """
     ext = os.path.splitext(ruta)[1].lower()
     if ext == '.wid':
@@ -1401,7 +1408,13 @@ def leer_dendro_auto(ruta: str):
         primeras_lineas = f.read(500)
 
     if "=N" in primeras_lineas and "=I" in primeras_lineas:
-        return leer_formato_compacto(ruta)
+        series = leer_formato_compacto(ruta)
+        if not series:
+            raise ValueError(
+                f"No se encontraron datos en: {os.path.basename(ruta)}")
+        df = pd.concat(list(series.values())).groupby(level=0).mean()
+        df.attrs["n_series"] = len(series)
+        return df, next(iter(series))
 
     if ext in ('.csv', '.tsv'):
         return leer_tabular(ruta)

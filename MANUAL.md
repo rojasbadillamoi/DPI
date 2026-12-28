@@ -365,7 +365,8 @@ cofechada.
 
 La referencia es la que está de **Maestra en el panel del gráfico**. Si quieres
 otra, elígela en la lista: un radio ya medido en la imagen, la referencia
-cargada o un archivo nuevo con `📂 Subir otra…`. Debajo de la lista dice qué
+cargada —aparece con el nombre de su archivo— o un archivo nuevo con
+`📂 Subir otra…`. Debajo de la lista dice qué
 años cubre; si no tiene los anteriores a tu primer anillo, no sirve para estimar
 y se usa el otro método.
 

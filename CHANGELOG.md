@@ -533,6 +533,34 @@ había que pulsar «Analizar colección» de nuevo.
 - Al cargar en varias tandas, la portada del informe nombraba solo los archivos
   de la última. Ahora los nombra todos.
 
+## 0.20 La referencia del gráfico se llama como su archivo **[error]**
+
+En Imágenes y Medición, la referencia cargada en el gráfico aparecía con el
+código de una de las muestras del archivo (la última), y se confundía con los
+radios que se están midiendo. Ahora aparece con el nombre del archivo y su
+extensión: en el letrero, en la lista «Maestra», en la leyenda y en la
+estimación de anillos a la médula. Al pasar el mouse por el letrero se ve el
+nombre entero y, si el archivo trae varias series, de cuántas es el promedio. El
+cálculo es el mismo de antes.
+
+- Si ese código era igual al del radio en medición, DPI trataba las dos curvas
+  como una sola: al ocultar una se ocultaban ambas, y el valor bajo el cursor
+  salía solo de la referencia.
+- Los archivos en formato compacto no se podían cargar como referencia, aunque
+  la ayuda del botón los nombraba.
+
+## 0.21 La ventana crecía más que la pantalla con varios radios **[error]**
+
+Con una referencia cargada, el resumen «r = …» de cada radio iba en una sola
+línea y ensanchaba la ventana: con seis radios pedía 2087 puntos, incluso en
+modo compacto. Ahora va al lado de los botones de zoom y pasa a una segunda línea
+cuando hace falta.
+
+- El botón 🗑 de la referencia quedaba aplastado, y a «Cargar referencia» se le
+  cortaba el texto.
+- En el tema claro, los textos «Médula» y «Corteza» de la barra de arriba salían
+  blancos y no se leían.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
