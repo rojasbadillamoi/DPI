@@ -355,6 +355,9 @@ Cuántos anillos hay entre el primer anillo que mediste y el centro real.
 
 - **Arco**: marcas 3 o más puntos sobre la curvatura interna visible. Ajusta el
   círculo por mínimos cuadrados y te muestra el centro en vivo mientras marcas.
+  En la captura se dejaron sin medir los 9 anillos de más adentro para poder
+  comparar: el centro cae en la médula, pero estima 6 anillos y no 9, porque
+  los del centro son más angostos que el promedio de los que se usan.
 - **DAP manual**: para tarugos rectos sin curvatura. Ingresas el diámetro.
 
 En la misma ventana eliges cómo pasar de milímetros a anillos: con el ancho de
@@ -987,9 +990,7 @@ Rydval et al. (2014) si usas intensidad de madera.
 
 ---
 
-*Manual de **DPI 2.8.0**. El texto corresponde a esta versión. Las capturas se
-tomaron en versiones anteriores (2.3 y 2.6), con otro orden de pestañas, y no
-muestran botones agregados después, como **Entrenar** y **Enviar**, ni el
-buscador de la pestaña COFECHA.
+*Manual de **DPI 2.8.0**. El texto y las capturas corresponden a esta
+versión.
 Software libre bajo GPL v3 · <https://rojasbadillamoi.github.io/DPI/>
 Dudas y errores: moisese.rojasbadilla@gmail.com*
