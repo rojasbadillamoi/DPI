@@ -145,22 +145,11 @@ class VentanaAnillos(QMainWindow):
         barra_top.addWidget(self.spin_corteza_global)
 
         self.check_medula_global = QCheckBox("🌱 Médula")
-        # Sin color propio: lo pone la hoja de estilos de cada tema. Tenía
-        # blanco fijo y en el tema claro el texto no se veía. Tampoco sirve
-        # `palette(buttonText)`, que en Linux da el del tema del sistema.
-        self.check_medula_global.setStyleSheet(
-            "QCheckBox::indicator{width:13px;height:13px;border:2px solid #888;"
-            "border-radius:2px;background:transparent}"
-            " QCheckBox::indicator:checked{border:2px solid #FF8C00;background:#FF8C00}")
         self.check_medula_global.setToolTip(
             "¿La serie llega físicamente a la médula? (pith present)")
         barra_top.addWidget(self.check_medula_global)
 
         self.check_corteza_global = QCheckBox("🪵 Corteza")
-        self.check_corteza_global.setStyleSheet(
-            "QCheckBox::indicator{width:13px;height:13px;border:2px solid #888;"
-            "border-radius:2px;background:transparent}"
-            " QCheckBox::indicator:checked{border:2px solid #FF8C00;background:#FF8C00}")
         self.check_corteza_global.setToolTip(
             "¿La serie llega físicamente a la corteza? (bark present)")
         barra_top.addWidget(self.check_corteza_global)
@@ -389,11 +378,11 @@ class VentanaAnillos(QMainWindow):
         # 1) Flechas dobles de QSpinBox no se ven. Cuando estilos.py aplica
         #    background-color y border a QSpinBox, Qt entra en modo "fully
         #    styled" y oculta las flechas nativas. Hay que estilar los
-        #    sub-controls explícitamente con una IMAGEN para las flechas.
-        #    Los intentos previos con CSS triangles y SVG data URI no
-        #    funcionaron de forma confiable en todas las versiones de Qt.
-        #    Acá usamos PNGs base64 embebidos (10x7 px, triángulos) que
-        #    Qt sí renderiza siempre correctamente.
+        #    sub-controls explícitamente. No sirven los triángulos hechos con
+        #    bordes (salen rectángulos) ni una imagen embebida como
+        #    `url(data:...)` (Qt no la acepta y no dibuja nada, que es lo que
+        #    había acá hasta la 2.7.0). Un degradado cónico sí, y no necesita
+        #    archivos.
         #
         # 2) QCheckBox con `color:palette(buttonText)` se veía negro sobre
         #    fondo oscuro. La causa de fondo ya la arregla `aplicar_tema`,
@@ -402,17 +391,13 @@ class VentanaAnillos(QMainWindow):
         color_texto = "white" if self._modo_oscuro else "black"
         bg_btn = "#5a5a5a" if self._modo_oscuro else "#d0d0d0"
         bg_btn_hover = "#FF8C00"
-        # PNGs 10×7 con triángulos blancos (modo oscuro) o negros (claro)
-        if self._modo_oscuro:
-            png_up = ("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAHCAYAAAAxrNxjAAAAMUlEQVR4nI2NsQ0AMA"
-                      "zCHP7/mUxdUqLWIzIAAduemTZpykpS4lrcikphkvW6PNSPBNAN0SPoUBunjAAAAABJRU5ErkJggg==")
-            png_down = ("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAHCAYAAAAxrNxjAAAAMklEQVR4nGP8////fwYiABM"
-                        "jIyMjIUWMjIyMTDAGQRORdeEyDUUhPkUYColxAgrAFhIA0TgIIPOFyJgAAAAASUVORK5CYII=")
-        else:
-            png_up = ("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAHCAYAAAAxrNxjAAAALklEQVR4nGNgwA7+owsw4VH"
-                      "0H59CDJPwmYhVIxM2QWyKmQgoggNGYhQxMDAwAAA7wgkD7c1W1gAAAABJRU5ErkJggg==")
-            png_down = ("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAHCAYAAAAxrNxjAAAAL0lEQVR4nGNkYGD4z0AEYG"
-                        "JgYGAkQh0jE4xBjIlwXbhMQ1eIUxE2hcS4FwVghAQAN8MCEXDdZS8AAAAASUVORK5CYII=")
+        # Triángulo de 10×7: dos rayos que salen de la punta. 0.074 es el
+        # ángulo de media punta (26,6°) como fracción de la vuelta.
+        def flecha(cy, angulo):
+            return (f"qconicalgradient(cx:0.5, cy:{cy}, angle:{angulo},"
+                    f" stop:0 {color_texto}, stop:0.074 {color_texto},"
+                    f" stop:0.075 transparent, stop:0.925 transparent,"
+                    f" stop:0.926 {color_texto}, stop:1 {color_texto})")
         estilo_extra = f"""
         QSpinBox::up-button, QDoubleSpinBox::up-button {{
             subcontrol-origin: border;
@@ -435,12 +420,12 @@ class VentanaAnillos(QMainWindow):
             background-color: {bg_btn_hover};
         }}
         QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
-            image: url(data:image/png;base64,{png_up});
+            background: {flecha(0, 270)};
             width: 10px;
             height: 7px;
         }}
         QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
-            image: url(data:image/png;base64,{png_down});
+            background: {flecha(1, 90)};
             width: 10px;
             height: 7px;
         }}

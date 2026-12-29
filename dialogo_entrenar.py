@@ -41,14 +41,6 @@ _COLOR_ACIERTO = QColor("#2ecc71")
 _COLOR_PERDIDO = QColor("#ff4d4d")
 _COLOR_FALSO = QColor("#ffa500")
 
-_ESTILO_CHK = (
-    "QTreeWidget::indicator{width:13px; height:13px; border:2px solid #888;"
-    " border-radius:2px; background:transparent;}"
-    "QTreeWidget::indicator:checked{border:2px solid #FF8C00; background:#FF8C00;}"
-    "QTreeWidget::indicator:indeterminate{border:2px solid #FF8C00;"
-    " background:qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #FF8C00,"
-    " stop:0.5 #FF8C00, stop:0.51 transparent, stop:1 transparent);}")
-
 
 def _nota(texto: str) -> QLabel:
     lbl = QLabel(f"<span style='color:{color_secundario()}; font-size:10px;'>{texto}</span>")
@@ -249,7 +241,6 @@ class DialogoEntrenar(QDialog):
         l_rad = QVBoxLayout(g_rad)
         self._arbol = QTreeWidget()
         self._arbol.setHeaderHidden(True)
-        self._arbol.setStyleSheet(_ESTILO_CHK)
         self._arbol.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._arbol.itemChanged.connect(self._cambio_marcas)
         self._arbol.currentItemChanged.connect(self._cambio_actual)

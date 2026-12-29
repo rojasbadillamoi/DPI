@@ -78,14 +78,6 @@ class DialogoHistorial(QDialog):
         # serie del archivo); con una serie sola se ve de dónde salió.
         self.chk_cargas = QCheckBox("Mostrar cargas")
         self.chk_cargas.setChecked(self.combo.currentText() != _TODAS)
-        # La casilla por omisión no se ve en el tema oscuro: el mismo estilo
-        # que las del modo COFECHA.
-        self.chk_cargas.setStyleSheet(
-            "QCheckBox::indicator{width:14px; height:14px; border:2px solid #888;"
-            " border-radius:2px; background:transparent;}"
-            "QCheckBox::indicator:hover{border:2px solid #FF8C00;}"
-            "QCheckBox::indicator:checked{border:2px solid #FF8C00;"
-            " background:#FF8C00;}")
         self.chk_cargas.toggled.connect(self._poblar)
         fila.addWidget(self.chk_cargas)
         lay.addLayout(fila)

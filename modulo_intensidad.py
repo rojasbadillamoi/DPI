@@ -397,26 +397,15 @@ class DialogoConfigBI(QDialog):
         layout.addWidget(btns)
 
     def showEvent(self, event):
-        """Colores de controles adaptados al tema, con indicador siempre visible."""
+        """Colores del texto de los controles, adaptados al tema."""
         super().showEvent(event)
         from PyQt6.QtGui import QPalette
         pal    = self.palette()
         oscuro = pal.color(QPalette.ColorRole.Window).lightness() < 128
         txt    = "#ffffff" if oscuro else "#111111"
-        borde  = "#aaaaaa" if oscuro else "#666666"
-        # Marcado: fondo oscuro + check blanco (siempre contrasta)
-        marca = "#FF8C00"  # naranja — siempre visible en tema claro y oscuro
         self.setStyleSheet(
             f"QCheckBox{{color:{txt}}}"
-            f" QCheckBox::indicator{{width:13px;height:13px;"
-            f"border:2px solid {borde};border-radius:2px;background:transparent}}"
-            f" QCheckBox::indicator:checked{{border:2px solid {marca};"
-            f"background:{marca}}}"
             f" QRadioButton{{color:{txt}}}"
-            f" QRadioButton::indicator{{width:13px;height:13px;"
-            f"border:2px solid {borde};border-radius:7px;background:transparent}}"
-            f" QRadioButton::indicator:checked{{border:2px solid {marca};"
-            f"background:{marca}}}"
             f" QLabel{{color:{txt}}} QGroupBox{{color:{txt}}}"
         )
 
@@ -533,14 +522,8 @@ class DialogoGuardarBI(QDialog):
         pal    = self.palette()
         oscuro = pal.color(QPalette.ColorRole.Window).lightness() < 128
         txt    = "#ffffff" if oscuro else "#111111"
-        borde  = "#aaaaaa" if oscuro else "#666666"
-        marca = "#FF8C00"
         self.setStyleSheet(
             f"QCheckBox{{color:{txt}}}"
-            f" QCheckBox::indicator{{width:13px;height:13px;"
-            f"border:2px solid {borde};border-radius:2px;background:transparent}}"
-            f" QCheckBox::indicator:checked{{border:2px solid {marca};"
-            f"background:{marca}}}"
             f" QLabel{{color:{txt}}} QGroupBox{{color:{txt}}}"
         )
 

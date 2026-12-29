@@ -328,6 +328,46 @@ ESTILO_COMPACTO = """
 """
 
 
+# Recuadro de las casillas, las opciones y las listas con casilla.
+#
+# Fusion dibuja su borde con el color de la ventana oscurecido: en el tema
+# oscuro queda más oscuro que el fondo y, sin marcar, no se ve nada. La paleta
+# no lo arregla, porque ese borde no tiene un rol propio. En el tema claro
+# tampoco se veían las casillas y opciones sueltas.
+#
+# Borde gris y, al marcar, relleno naranja; medio relleno si está marcada en
+# parte. `palette(placeholder-text)` cambia solo con el tema. El borde de la
+# marcada es más oscuro que el relleno porque el naranja sobre blanco da 2.3:1
+# y hacen falta 3:1. Esta es la única definición: las ventanas no la repiten.
+ESTILO_CASILLAS = """
+    QCheckBox::indicator, QRadioButton::indicator, QAbstractItemView::indicator {
+        width: 13px; height: 13px;
+        border: 2px solid palette(placeholder-text);
+        background: transparent;
+    }
+    QCheckBox::indicator, QAbstractItemView::indicator { border-radius: 2px; }
+    QRadioButton::indicator { border-radius: 8px; }
+    /* Más chica en las listas: con 13 px los cuadros de filas seguidas se
+       tocan y parecen una franja. */
+    QAbstractItemView::indicator { width: 10px; height: 10px; }
+    QCheckBox::indicator:hover, QRadioButton::indicator:hover,
+    QAbstractItemView::indicator:hover { border-color: #FF8C00; }
+    QCheckBox::indicator:checked, QRadioButton::indicator:checked,
+    QAbstractItemView::indicator:checked {
+        border-color: #c96f00; background: #FF8C00;
+    }
+    QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {
+        border-color: #c96f00;
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF8C00,
+            stop:0.5 #FF8C00, stop:0.51 transparent, stop:1 transparent);
+    }
+    QCheckBox::indicator:disabled, QRadioButton::indicator:disabled,
+    QAbstractItemView::indicator:disabled { border-color: #7a7a7a; }
+    QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled,
+    QAbstractItemView::indicator:checked:disabled { background: #7a7a7a; }
+"""
+
+
 def aplicar_tema(app, oscuro: bool, estilo_extra: str = ""):
     """Aplica el tema completo —estilo, paleta y hoja de estilos— a la app.
 
@@ -350,7 +390,7 @@ def aplicar_tema(app, oscuro: bool, estilo_extra: str = ""):
 
     app.setPalette(paleta(oscuro))
     base = ESTILO_OSCURO if oscuro else ESTILO_CLARO
-    app.setStyleSheet(base + ESTILO_COMPACTO + estilo_extra)
+    app.setStyleSheet(base + ESTILO_CASILLAS + ESTILO_COMPACTO + estilo_extra)
 
 
 def tema_del_sistema(app) -> bool:

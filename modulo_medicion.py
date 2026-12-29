@@ -4424,6 +4424,8 @@ class PestanaImagen(QWidget):
             "QPushButton:checked{background-color:#5cb85c; color:white; font-weight:bold;}"
             "QLabel{color:#ccc; font-size:11px; background:transparent;}"
             "QComboBox{background-color:#4a4a4a; color:white; padding:4px; border:1px solid #666;}"
+            # El menú es oscuro en los dos temas; el gris del claro no se vería.
+            "QCheckBox::indicator{border-color:#9a9a9a;}"
             "QSlider::groove:horizontal{background:#555; height:6px; border-radius:3px;}"
             "QSlider::handle:horizontal{background:#FF8C00; width:14px; height:14px; "
             "border-radius:7px; margin:-4px 0;}"

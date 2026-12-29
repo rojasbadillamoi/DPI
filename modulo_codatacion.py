@@ -965,13 +965,6 @@ ESTILO_BTN_COFECHA = (
     "QPushButton:checked{border:2px solid #FF8C00; background:#FF8C00; color:white;}"
 )
 
-ESTILO_CHK_COFECHA = (
-    "QCheckBox::indicator{width:14px; height:14px; border:2px solid #888; "
-    "border-radius:2px; background:transparent;}"
-    "QCheckBox::indicator:hover{border:2px solid #FF8C00;}"
-    "QCheckBox::indicator:checked{border:2px solid #FF8C00; background:#FF8C00;}"
-)
-
 
 
 # =============================================================================
@@ -4825,7 +4818,6 @@ class DialogoCofecha(QDialog):
         grp_t = QGroupBox("2. Transformaciones")
         v_t = QVBoxLayout(grp_t)
         self.chk_log = QCheckBox("Transformación logarítmica  log(x + media/6)")
-        self.chk_log.setStyleSheet(ESTILO_CHK_COFECHA)
         self.chk_log.setChecked(params.get("aplicar_log", True))
         self.chk_log.setToolTip(
             "Pondera de forma más equitativa las diferencias proporcionales.\n"
@@ -4833,7 +4825,6 @@ class DialogoCofecha(QDialog):
         )
         v_t.addWidget(self.chk_log)
         self.chk_ar = QCheckBox("Modelado AR(1)")
-        self.chk_ar.setStyleSheet(ESTILO_CHK_COFECHA)
         self.chk_ar.setChecked(params.get("aplicar_ar", True))
         self.chk_ar.setToolTip(
             "Elimina la autocorrelación (inercia biológica).\n"
@@ -4845,7 +4836,6 @@ class DialogoCofecha(QDialog):
         grp_fd = QGroupBox("3. Opcional")
         v_fd = QVBoxLayout(grp_fd)
         self.chk_fd = QCheckBox("Primeras diferencias  x[t] − x[t−1]")
-        self.chk_fd.setStyleSheet(ESTILO_CHK_COFECHA)
         self.chk_fd.setChecked(params.get("aplicar_first_diff", False))
         self.chk_fd.setToolTip(
             "Estabiliza series con períodos prolongados de varianza alta y baja.\n"
@@ -4892,16 +4882,8 @@ class DialogoEditarAnillos(QDialog):
     inicio.
     """
 
-    # Estilo de radio buttons con indicador NARANJA al seleccionar, igual
-    # que el resto del programa (el círculo por defecto no se distingue
-    # bien en tema oscuro).
     ESTILO_RADIO = (
         "QRadioButton{spacing:6px; padding:2px;}"
-        "QRadioButton::indicator{width:14px; height:14px; border-radius:8px;"
-        " border:2px solid #888;}"
-        "QRadioButton::indicator:checked{background-color:#e67e22;"
-        " border:2px solid #e67e22;}"
-        "QRadioButton::indicator:unchecked{background-color:transparent;}"
         "QRadioButton:disabled{color:#666;}"
     )
 
@@ -8448,7 +8430,6 @@ class PanelCodatacion(QWidget):
         fila_aplicar.addWidget(lbl_aplicar)
         self.chk_cof_serie = QCheckBox("Serie")
         self.chk_cof_serie.setChecked(True)
-        self.chk_cof_serie.setStyleSheet(ESTILO_CHK_COFECHA)
         self.chk_cof_serie.setToolTip(
             "Estandariza la SERIE a datar con el mismo método de la\n"
             "cronología activa, para que ambas queden en el mismo espacio\n"
@@ -8459,7 +8440,6 @@ class PanelCodatacion(QWidget):
         fila_aplicar.addWidget(self.chk_cof_serie)
         self.chk_cof_crono = QCheckBox("Cronología")
         self.chk_cof_crono.setChecked(False)
-        self.chk_cof_crono.setStyleSheet(ESTILO_CHK_COFECHA)
         self.chk_cof_crono.setToolTip(
             "Normalmente NO se activa: una cronología generada con el botón\n"
             "Crono (o exportada por DPI/ARSTAN) ya viene estandarizada, y\n"

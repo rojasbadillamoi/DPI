@@ -623,6 +623,21 @@ tocaban. Ahora se lee en UTF-8 en todos los sistemas. En Linux siempre fue así.
 Los nombres que una versión anterior ya guardó mal escritos no se arreglan
 solos: hay que volver a escribirlos.
 
+## 0.27 Las casillas sin marcar y las flechas de los números no se veían **[error]**
+
+Las casillas y las opciones sin marcar no mostraban su recuadro en ninguno de
+los dos temas: parecían solo texto, sin señal de que se podían marcar («Maestra
+biweight robusta» en COFECHA, las opciones de Unir archivos). En las listas el
+recuadro casi no se notaba: 1,2:1 de contraste en el tema oscuro y 1,7:1 en el
+claro, cuando el mínimo recomendado (WCAG 2.1, criterio 1.4.11) es 3:1. Los
+campos numéricos tampoco mostraban sus flechas para subir y bajar, aunque el
+clic en ese lugar funcionaba.
+
+Ahora todas tienen borde gris y, al marcarlas, relleno naranja, que es como ya
+se veían Médula, Corteza y algunas ventanas que lo resolvían cada una por su
+cuenta. El contraste es de 3,2:1 o más en los dos temas. Las flechas se ven. Los
+cálculos no cambian.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección

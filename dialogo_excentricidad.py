@@ -39,12 +39,6 @@ PUNTOS_BORDE = 48
 LADO_VISTA = 1400      # la imagen se muestra reducida a este lado máximo
 _CLAVE = "excentricidad/"
 
-_ESTILO_CHK = (
-    "QCheckBox::indicator{width:14px; height:14px; border:2px solid #888;"
-    " border-radius:2px; background:transparent;}"
-    "QCheckBox::indicator:checked{border:2px solid #FF8C00; background:#FF8C00;}"
-    "QCheckBox::indicator:disabled{border:2px solid #555;}")
-
 # (clave, título, qué calcula y qué necesita)
 OPCIONES = [
     ("forma", "Forma de la rodela",
@@ -268,7 +262,6 @@ class DialogoExcentricidad(QDialog):
         for clave, titulo, desc in OPCIONES:
             ok, motivo = self._disponible(clave)
             chk = QCheckBox(titulo)
-            chk.setStyleSheet(_ESTILO_CHK)
             f = chk.font()
             f.setBold(True)
             chk.setFont(f)

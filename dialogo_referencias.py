@@ -33,14 +33,6 @@ _CLAVE = "referencias/"
 Z_RESPALDADA = 3.0
 Z_PROBABLE = 2.0
 
-_ESTILO_CHK = (
-    "QCheckBox::indicator, QRadioButton::indicator{width:14px; height:14px;"
-    " border:2px solid #888; background:transparent;}"
-    "QCheckBox::indicator{border-radius:2px;}"
-    "QRadioButton::indicator{border-radius:8px;}"
-    "QCheckBox::indicator:checked, QRadioButton::indicator:checked"
-    "{border:2px solid #FF8C00; background:#FF8C00;}")
-
 # Una sola biblioteca por sesión: las referencias leídas quedan en memoria.
 _BIBLIOTECA = None
 
@@ -116,7 +108,6 @@ class DialogoBusquedaReferencias(QDialog):
         fila.addWidget(b)
         self.chk_sub = QCheckBox("Subcarpetas")
         self.chk_sub.setChecked(cfg.value(_CLAVE + "subcarpetas", True, type=bool))
-        self.chk_sub.setStyleSheet(_ESTILO_CHK)
         fila.addWidget(self.chk_sub)
         form.addRow("Referencias:", fila)
         lay.addLayout(form)
@@ -126,8 +117,6 @@ class DialogoBusquedaReferencias(QDialog):
         lp = QFormLayout(g_pos)
         self.rb_fechada = QRadioButton("Fechada: probar alrededor de su datación")
         self.rb_flotante = QRadioButton("Flotante: probar todas las posiciones")
-        for rb in (self.rb_fechada, self.rb_flotante):
-            rb.setStyleSheet(_ESTILO_CHK)
         flot = cfg.value(_CLAVE + "flotante", False, type=bool)
         (self.rb_flotante if flot else self.rb_fechada).setChecked(True)
         lp.addRow(self.rb_fechada)
@@ -155,7 +144,6 @@ class DialogoBusquedaReferencias(QDialog):
         g_sitio = QGroupBox("Sitio de la muestra (opcional)")
         ls = QFormLayout(g_sitio)
         self.chk_sitio = QCheckBox("Usar coordenadas: distancia y radio")
-        self.chk_sitio.setStyleSheet(_ESTILO_CHK)
         self.chk_sitio.setChecked(cfg.value(_CLAVE + "usar_sitio", False, type=bool))
         ls.addRow(self.chk_sitio)
         self.spin_lat = QDoubleSpinBox()
@@ -189,7 +177,6 @@ class DialogoBusquedaReferencias(QDialog):
         ft.addWidget(bt)
         ls.addRow("Tabla de sitios:", ft)
         self.chk_sin_coord = QCheckBox("Incluir referencias sin coordenadas")
-        self.chk_sin_coord.setStyleSheet(_ESTILO_CHK)
         self.chk_sin_coord.setChecked(cfg.value(_CLAVE + "sin_coord", True, type=bool))
         ls.addRow(self.chk_sin_coord)
         cajas.addWidget(g_sitio, 1)

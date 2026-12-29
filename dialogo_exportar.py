@@ -164,14 +164,6 @@ class DialogoExportar(QDialog):
         self._rb_separados = QRadioButton("Un archivo por radio")
         self._rb_juntos = QRadioButton("Todos en un archivo")
         self._rb_separados.setChecked(True)
-        # Con la hoja de estilo global, el círculo de la opción no marcada
-        # no se ve; el mismo dibujo que en la ventana de referencias.
-        for rb in (self._rb_separados, self._rb_juntos):
-            rb.setStyleSheet(
-                "QRadioButton::indicator{width:14px; height:14px;"
-                " border:2px solid #888; border-radius:8px; background:transparent;}"
-                "QRadioButton::indicator:checked"
-                "{border:2px solid #FF8C00; background:#FF8C00;}")
         grupo = QButtonGroup(self)
         grupo.addButton(self._rb_separados)
         grupo.addButton(self._rb_juntos)
