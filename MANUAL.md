@@ -987,7 +987,9 @@ Rydval et al. (2014) si usas intensidad de madera.
 
 ---
 
-*Manual de **DPI 2.8.0**. Las capturas se tomaron en 2.3: entre esa versión y
-esta cambió el orden de las pestañas, no su contenido.
+*Manual de **DPI 2.8.0**. El texto corresponde a esta versión. Las capturas se
+tomaron en versiones anteriores (2.3 y 2.6), con otro orden de pestañas, y no
+muestran botones agregados después, como **Entrenar** y **Enviar**, ni el
+buscador de la pestaña COFECHA.
 Software libre bajo GPL v3 · <https://rojasbadillamoi.github.io/DPI/>
 Dudas y errores: moisese.rojasbadilla@gmail.com*

@@ -7695,7 +7695,9 @@ class PestanaImagen(QWidget):
         if not os.path.exists(ruta):
             return False
         try:
-            with open(ruta, "r") as f:
+            # guardar_json escribe en UTF-8; sin decirlo aquí, Windows lee en
+            # la codificación del sistema y rompe las tildes y las eñes.
+            with open(ruta, "r", encoding="utf-8") as f:
                 datos = json.load(f)
 
             if "pixeles_por_mm" in datos:

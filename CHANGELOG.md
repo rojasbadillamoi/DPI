@@ -611,6 +611,18 @@ El botón de Skeleton que las envía decía «Se enviaron N series», pero no la
 agregaba a la lista: quedaban en memoria, sin poder verlas, marcarlas ni
 quitarlas. Ahora aparecen, y si una ya estaba, se actualiza.
 
+## 0.26 En Windows, los nombres con tilde se dañaban al reabrir la imagen **[error]**
+
+Al abrir una imagen ya medida, DPI lee su archivo de mediciones. Lo escribía
+en UTF-8 pero lo leía con la codificación del sistema, que en Windows es otra:
+un radio o una especie con tilde o eñe volvía mal escrito («Ciprés» como
+«CiprÃ©s») y así se guardaba después. Con una «Á» o una «Í» en el nombre, la
+lectura fallaba y la medición no se cargaba. Los años y los anchos no se
+tocaban. Ahora se lee en UTF-8 en todos los sistemas. En Linux siempre fue así.
+
+Los nombres que una versión anterior ya guardó mal escritos no se arreglan
+solos: hay que volver a escribirlos.
+
 ---
 
 # 0. Versión 2.7.0 — pantallas pequeñas, exportar todo y autodetección
